@@ -59,7 +59,7 @@ interface MatchingData {
   }
 })
 
-export default class QuestionType2Component extends Vue {
+class QuestionType2Component extends Vue {
   qData!: MatchingData
   showResults!: boolean
   isAnimating = false
@@ -330,6 +330,8 @@ export default class QuestionType2Component extends Vue {
     return this.shuffledData || this.qData
   }
 }
+
+export default QuestionType2Component
 </script>
 
 <template>

@@ -116,7 +116,7 @@ interface ApiQuestion {
     },
   },
 })
-export default class QuestionListComponent extends Vue {
+class QuestionListComponent extends Vue {
   questions!: Question[];
   selectedQuestionType: string | null = null;
   subjects!: Subject[];
@@ -154,6 +154,8 @@ export default class QuestionListComponent extends Vue {
     console.log("filterQuestions() called");
   }
 }
+
+export default QuestionListComponent
 </script>
 
 <template>
