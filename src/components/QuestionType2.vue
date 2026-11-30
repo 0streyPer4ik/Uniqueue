@@ -1,4 +1,5 @@
 <script lang="ts">
+import QuestionContent from "./QuestionContent.vue"
 import { Options, Vue } from "vue-class-component"
 import { ArrowUp, ArrowDown } from "@element-plus/icons-vue"
 
@@ -40,6 +41,7 @@ interface MatchingData {
     },
   },
   components: {
+    QuestionContent,
     ArrowUp,
     ArrowDown
   },
@@ -136,6 +138,7 @@ export default class QuestionType2Component extends Vue {
     }
 
     let isCorrect = true;
+    let attempts = 0;
 
     do {
       const originalDescriptions = this.qData.content.qDescription.map((desc, index) => ({ index, value: desc }));
@@ -151,7 +154,7 @@ export default class QuestionType2Component extends Vue {
 
       isCorrect = this.isMatchingCorrect(this.shuffledData.content.qDescription, this.shuffledData.content.answersType2);
 
-    } while (isCorrect);
+    } while (isCorrect && this.shuffledData.content.answersType2.length > 1 && ++attempts < 30);
 
     this.$nextTick(() => {
       this.calculateItemHeights()
@@ -332,7 +335,7 @@ export default class QuestionType2Component extends Vue {
 <template>
   <div class="question-container">
     <div class="description">
-      {{ getDisplayData()?.content?.description }}
+      <QuestionContent :text="getDisplayData()?.content?.description" @resize="calculateItemHeights" />
     </div>
 
     <div class="matching-container">
@@ -343,7 +346,7 @@ export default class QuestionType2Component extends Vue {
         }">
           <div class="definition-item">
             <div class="definition-content">
-              <div class="item-text">{{ description }}</div>
+              <div class="item-text"><QuestionContent :text="description" @resize="calculateItemHeights" /></div>
             </div>
           </div>
         </div>
@@ -356,7 +359,7 @@ export default class QuestionType2Component extends Vue {
         }">
           <div class="term-item" :style="getTermItemStyle(index)">
             <div class="term-content">
-              <div class="item-text">{{ answer?.text }}</div>
+              <div class="item-text"><QuestionContent :text="answer?.text" @resize="calculateItemHeights" /></div>
             </div>
 
             <div class="term-buttons">

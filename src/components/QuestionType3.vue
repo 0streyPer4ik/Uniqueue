@@ -1,5 +1,6 @@
 <script lang="ts">
 
+import QuestionContent from "./QuestionContent.vue"
 import { Options, Vue } from "vue-class-component"
 import { ArrowUp, ArrowDown } from "@element-plus/icons-vue"
 
@@ -33,6 +34,7 @@ interface QData {
     },
   },
   components: {
+    QuestionContent,
     ArrowUp,
     ArrowDown
   },
@@ -170,7 +172,7 @@ export default QuestionType3Component
 <template>
   <div>
     <div class="description" v-if="qData.content.description">
-      <pre>{{ qData.content.description }}</pre>
+      <QuestionContent :text="qData.content.description" />
     </div>
     <el-row v-if="shuffledAnswers.length > 0">
       <el-col :lg="24">
@@ -180,7 +182,7 @@ export default QuestionType3Component
             'move-down': movingItems.some(item => item.index === index && item.direction === 1),
             'move-complete': movingItems.some(item => item.index === index && item.state === 'complete')
           }">
-            <el-alert type="info" :title="answer.text" :closable="false" class="alert-content" />
+            <el-alert type="info" :closable="false" class="alert-content"><template #title><QuestionContent :text="answer.text" /></template></el-alert>
             <div class="answer-buttons">
               <el-button type="primary" size="small" @click="moveItem(index, -1)" :disabled="index === 0 || isAnimating || showResults" circle class="el-button_class">
                 <el-icon>

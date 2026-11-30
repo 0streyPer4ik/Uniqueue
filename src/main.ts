@@ -17,6 +17,7 @@ import "dayjs/locale/ru"
 import * as ElementPlusIconsVue from "@element-plus/icons-vue"
 
 axios.defaults.baseURL = 'https://akit-testing.ocooler.ru/api/'
+// axios.defaults.baseURL = 'http://akit-testing.local/api/'
 const app = createApp(App)
 
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+import QuestionContent from "./QuestionContent.vue"
 import { Options, Vue } from "vue-class-component";
 import { ElInput } from "element-plus";
 
@@ -29,6 +30,7 @@ interface QData {
     },
   },
   components: {
+    QuestionContent,
     ElInput,
   },
   emits: ["answer-submitted"],
@@ -82,19 +84,6 @@ class QuestionType4Component extends Vue {
     }
   }
 
-  get splitDescription(): string[] {
-    if (!this.qData?.content?.description) {
-      return ["_____"];
-    }
-
-    const parts = this.qData.content.description.split(/(_{5,})/);
-
-    if (parts.length === 1) {
-      return [...parts, "_____"];
-    }
-
-    return parts;
-  }
 }
 export default QuestionType4Component;
 </script>
@@ -102,15 +91,11 @@ export default QuestionType4Component;
 <template>
   <div class="question-container">
     <div class="question-text">
-      <template v-if="qData.content.description">
-        <template v-for="(part, index) in splitDescription" :key="index">
-          <ElInput v-if="part.match(/_{5,}/)" v-model="qData.userAnswer" :style="{ width: inputWidth }" placeholder="Введите ответ" clearable class="inline-input" @input="hasUserInteracted = true" :disabled="showResults" />
-          <span v-else>
-            <pre>{{ part }}</pre>
-          </span>
+      <QuestionContent :text="qData.content.description" blanks>
+        <template #blank>
+          <ElInput v-model="qData.userAnswer" :style="{ width: inputWidth }" placeholder="Введите ответ" clearable class="inline-input" @input="hasUserInteracted = true" :disabled="showResults" />
         </template>
-      </template>
-      <span v-else>Описание вопроса отсутствует</span>
+      </QuestionContent>
     </div>
   </div>
 </template>

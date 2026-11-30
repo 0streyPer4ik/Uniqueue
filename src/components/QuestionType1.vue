@@ -1,5 +1,7 @@
 <script lang="ts">
+import QuestionContent from "./QuestionContent.vue"
 import { Options, Vue } from "vue-class-component";
+
 
 interface Answer {
   text: string
@@ -18,6 +20,7 @@ interface QData {
 }
 
 @Options({
+  components: { QuestionContent },
   props: {
     qData: {
       type: Object as () => QData,
@@ -102,22 +105,20 @@ export default QuestionType1Component
 <template>
   <div v-if="qData.content" class="question-container">
     <div class="description">
-      <pre class="question-text">{{ qData.content.description?.trim() || '' }}</pre>
+      <div class="question-text rich-content">
+        <QuestionContent :text="qData.content.description" />
+      </div>
     </div>
 
     <div class="answers-group">
-      <div
-        v-for="(answer, index) in shuffledAnswers"
-        :key="index"
-        class="answer-option"
-        :class="{ 'selected': isAnswerSelected(index) }"
-        @click="toggleAnswer(index)"
-      >
+      <div v-for="(answer, index) in shuffledAnswers" :key="index" class="answer-option" :class="{ 'selected': isAnswerSelected(index) }" @click="toggleAnswer(index)">
         <div class="selector">
           <div class="checkbox" :class="{ 'checked': isAnswerSelected(index) }">
             <span v-if="isAnswerSelected(index)" class="checkmark">✓</span>
           </div>
-          <span class="answer-text">{{ answer.text }}</span>
+          <span class="answer-text rich-content">
+            <QuestionContent :text="answer.text" />
+          </span>
         </div>
       </div>
     </div>
@@ -228,6 +229,20 @@ export default QuestionType1Component
   word-wrap: break-word;
   word-break: break-word;
   flex: 1;
+}
+
+.rich-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.question-svg {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  background-color: white;
 }
 
 @media (min-width: 360px) and (max-width: 720px) {

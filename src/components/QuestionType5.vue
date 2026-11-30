@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, nextTick, watch, computed } from "vue";
+import QuestionContent from "./QuestionContent.vue"
+import { ref, onMounted, nextTick, watch } from "vue";
 import { ElInput } from "element-plus";
 
 interface QDataContent {
@@ -62,18 +63,7 @@ onMounted(() => {
   });
 });
 
-const splitDescription = computed(() => {
-  if (!props.qData?.content?.description) {
-    return ["_____"];
-  }
 
-  const parts = props.qData.content.description.split(/(_{5,})/);
-  if (parts.length === 1) {
-    return [...parts, "_____"];
-  }
-
-  return parts;
-});
 </script>
 
 <script lang="ts">
@@ -85,13 +75,11 @@ export default {
 <template>
   <div class="question-container">
     <div class="question-text">
-      <template v-if="qData.content.description">
-        <template v-for="(part, index) in splitDescription" :key="index">
-          <ElInput v-if="part.match(/_{5,}/)" v-model="localUserAnswer" :style="{ width: inputWidth }" placeholder="Введите ответ" clearable class="inline-input" @input="hasUserInteracted = true" :disabled="showResults" />
-          <span v-else>{{ part }}</span>
+      <QuestionContent :text="qData.content.description" blanks>
+        <template #blank>
+          <ElInput v-model="localUserAnswer" :style="{ width: inputWidth }" placeholder="Введите ответ" clearable class="inline-input" @input="hasUserInteracted = true" :disabled="showResults" />
         </template>
-      </template>
-      <span v-else>Описание вопроса отсутствует</span>
+      </QuestionContent>
     </div>
   </div>
 </template>
