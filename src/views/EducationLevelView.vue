@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component"
-import { ProfileStore, SubjectsStore, QuestionStore, TeachersStore } from "@/stores"
+import { ProfileStore, SubjectsStore, TeachersStore } from "@/stores"
 import type { SubjectInterface } from "@/interfaces/QuestionInterface"
 import axios from "axios"
 import type { AxiosResponse } from "axios"
@@ -9,13 +9,12 @@ import type { AxiosResponse } from "axios"
 })
 class EducationLevelComponent extends Vue {
   subjectsStore = SubjectsStore()
-  questionStore = QuestionStore()
   teachersStore = TeachersStore()
   profileStore = ProfileStore()
 
   id_level: number = 0
   studentData: any[] = []
-  latestSubjectPercent: Record<string | number, number> = {}
+  latestSubjectPercent: Record<string, number> = {}
 
   get subjectList() {
     return this.subjectsStore.getSubjects.filter(el => el.education_level == this.id_level)
@@ -25,22 +24,41 @@ class EducationLevelComponent extends Vue {
     return this.subjectList.filter(el => el.semestr <= this.profileStore.group.semestr)
   }
 
+  // Только завершённые семестры: semestr — текущий семестр студента.
+  get completedSemesters(): number[] {
+    const group = this.profileStore.getUser?.group
+    if (!group || Number(group.education_level) !== this.id_level) return []
+    const current = Number(group.semestr)
+    if (!Number.isInteger(current) || current < 1) return []
+    const limit = this.id_level === 2 ? 4 : 8
+    return Array.from({ length: Math.min(current - 1, limit) }, (_, i) => i + 1)
+  }
+
+  get completedCourses(): number[] {
+    return this.completedSemesters.filter(n => n % 2 === 0).map(n => n / 2)
+  }
+
   getSubjectsByTeacher(teacher: number) {
     const filtered = this.subjectListByAcademicGroup.filter(el => el.teacher === teacher)
     if (filtered.length === 0) {
       return []
     }
-    const ids = filtered.map(el => el.id).join(',')
     return [
       {
-        id: ids,
+        id: teacher,
+        attempt_type: 'teacher' as const,
+        attempt_type_id: teacher,
         name_short: 'случайно',
         name_subject: 'случайно',
         subject_pdf: null,
         education_level: this.id_level,
         teacher,
       },
-      ...filtered,
+      ...filtered.map(subject => ({
+        ...subject,
+        attempt_type: 'subject' as const,
+        attempt_type_id: subject.id,
+      })),
     ]
   }
 
@@ -52,10 +70,20 @@ class EducationLevelComponent extends Vue {
 
 
 
-  handleSetSubject(subjectId: string | number) {
+  handleSetSubject(type: 'subject' | 'teacher' | 'mix', id: number) {
+    if (type === 'mix') {
+      return this.$router.push({
+        name: "show-testing-mix",
+        params: { education_level: String(this.id_level) }
+      })
+    }
     this.$router.push({
-      name: "show-subject",
-      params: { id: String(subjectId) }
+      name: "show-testing",
+      params: {
+        education_level: String(this.id_level),
+        attempt_type: type,
+        attempt_type_id: String(id)
+      }
     })
   }
 
@@ -86,89 +114,44 @@ class EducationLevelComponent extends Vue {
     return 'danger'
   }
 
-  get subjectIds(): number[] {
-    const list = this.studentData || []
-
-    if (this.subjectsStore.list.length === 0 || list.length === 0) {
-      return []
-    }
-
-    const seenIds = new Set<number>()
-    const subjects: number[] = []
-
-    list.forEach(student => {
-      const attempts = student.studentAttempts || []
-      attempts.forEach((attempt: any) => {
-        const questions = attempt.studentAttemptQuestions || []
-        const firstQuestion = questions[0]
-
-        if (!firstQuestion || seenIds.has(firstQuestion.id_question)) {
-          return
-        }
-        seenIds.add(firstQuestion.id_question)
-
-        const question = this.questionStore.getQuestion(firstQuestion.id_question)
-        if (question?.value?.id_subject !== undefined) {
-          const subjectId = Number(question.value.id_subject)
-          if (!isNaN(subjectId) && !subjects.includes(subjectId)) {
-            subjects.push(subjectId)
-          }
-        }
-      })
-    })
-
-    return subjects
+  getAttemptKey(type: 'subject' | 'teacher' | 'mix', id: number | string): string {
+    return `${type}:${id}`
   }
 
-  /**
-   * Обновляет latestSubjectPercent: для каждого предмета берёт процент из последней попытки.
-   * Вызывай этот метод после того, как studentsGroupData заполнится данными.
-   */
+  /** Последняя попытка каждого типа и ID за последние 7 суток. */
   updateLatestPercent(): void {
     const result: Record<string, number> = {}
-    const now = new Date()
-    const monthAgo = now.getTime() - (7 * 24 * 60 * 60 * 1000)
-    const list = this.studentData || []
+    const latest: Record<string, { date: number; id: number }> = {}
+    const now = Date.now()
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000
 
-    list.forEach(student => {
-      const attempts = student.studentAttempts || []
+    for (const student of this.studentData || []) {
+      for (const attempt of student.studentAttempts || []) {
+        const type = attempt.attempt_type
+        if (type !== 'subject' && type !== 'teacher' && type !== 'mix') continue
 
-      const attemptsPeriod = attempts.filter((attempt: any) => {
-        const attemptDate = new Date(attempt.date_begin)
-        if (attemptDate.getTime() < monthAgo) {
-          return false
-        }
-        return true
-      })
+        if (attempt.attempt_type_id == null || String(attempt.attempt_type_id).trim() === '') continue
+        const id = Number(attempt.attempt_type_id)
+        if (!Number.isInteger(id) || (type === 'mix' ? id !== 0 : id <= 0)) continue
 
-      attemptsPeriod
-        // .filter((attempt: any) => attempt.attempt_type === "subject")
-        .forEach((attempt: any) => {
-          let questions = attempt.studentAttemptQuestions || []
-          if (questions.length === 0) {
-            return
-          }
-          if (attempt.attempt_type === "subject") {
-            questions = [questions[0]]
-          }
-          const percentRaw = attempt.success_percent
-          // На всякий случай нормализуем: если строка — парсим, если уже число — оставляем
-          const percent = typeof percentRaw === 'string' ? Number(percentRaw) : Number(percentRaw)
-          const subjectIdsSet = new Set<number>();
-          for (const firstQuestion of questions) {
-            const question = this.questionStore.getQuestion(firstQuestion.id_question)
-            if (!question?.value?.id_subject) continue
-            const subjectId = Number(question.value.id_subject)
-            if (isNaN(subjectId)) continue
-            subjectIdsSet.add(subjectId);
-          }
-          const subjectIds = [...subjectIdsSet].sort((a, b) => a - b).join(",")
+        const date = new Date(attempt.date_begin).getTime()
+        if (!Number.isFinite(date) || date < weekAgo || date > now) continue
 
-          if (!isNaN(percent)) {
-            result[subjectIds] = percent
-          }
-        })
-    })
+        const raw = attempt.success_percent
+        if (raw == null || String(raw).trim() === '') continue
+        const percent = Number(raw)
+        if (!Number.isFinite(percent) || percent < 0 || percent > 100) continue
+
+        const key = this.getAttemptKey(type, id)
+        const attemptId = Number(attempt.id) || 0
+        const previous = latest[key]
+        if (previous && (date < previous.date ||
+          (date === previous.date && attemptId <= previous.id))) continue
+
+        latest[key] = { date, id: attemptId }
+        result[key] = percent
+      }
+    }
 
     this.latestSubjectPercent = result
   }
@@ -200,20 +183,59 @@ export default EducationLevelComponent;
   <div class="container education-level-page">
     <h1 v-if="id_level == 1">Бакалавриат</h1>
     <h1 v-else>Магистратура</h1>
-    <div class="page-intro">Начать тестирование по</div>
+    <section class="subjects-list general-testing" aria-label="Общие виды тестирования">
+      <h2 class="teacher-name">Общие виды тестирования</h2>
+      <div class="general-test-row">
+        <div class="general-test-label">По курсам</div>
+        <div class="subject-tiles">
+          <div class="subject-tile">
+            <button type="button" class="subject-title" title="Тестирование по всем предметам"
+              @click="handleSetSubject('mix', 0)">Все предметы</button>
+            <div class="subject-footer">
+              <div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey('mix', 0)] ?? 0)">
+                {{ (latestSubjectPercent[getAttemptKey('mix', 0)] ?? 0) + '%' }}
+              </div>
+            </div>
+          </div>
+          <div v-for="course in completedCourses" :key="course" class="subject-tile subject-tile-disabled">
+            <button type="button" class="subject-title" disabled :title="'Предметы курса ' + course + ' — пока недоступно'">Курс {{ course }}</button>
+            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          </div>
+        </div>
+      </div>
+      <div v-if="completedSemesters.length" class="general-test-row">
+        <div class="general-test-label">По семестрам</div>
+        <div class="subject-tiles">
+          <div v-for="semester in completedSemesters" :key="semester" class="subject-tile subject-tile-disabled">
+            <button type="button" class="subject-title" disabled :title="'Предметы семестра ' + semester + ' — пока недоступно'">Семестр {{ semester }}</button>
+            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="general-test-row">
+        <div class="general-test-label">По группам компетенций</div>
+        <div class="subject-tiles">
+          <div v-for="group in ['ПК', 'ОПК', 'ОК']" :key="group" class="subject-tile subject-tile-disabled">
+            <button type="button" class="subject-title" disabled :title="'Группа компетенций ' + group + ' — пока недоступно'">{{ group }}</button>
+            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="page-intro">По преподавателям и предметам</div>
     <div class="teachers-subjects-list">
       <div v-for="teacher in teachers" :key="teacher.teacher_id" class="teacher-card">
         <div v-if="getSubjectsByTeacher(teacher.teacher_id).length > 0" class="subjects-list">
           <h2 class="teacher-name">{{ teacher.f }} {{ teacher.i }} {{ teacher.o }}</h2>
           <div class="subject-tiles">
-            <div v-for="obj in getSubjectsByTeacher(teacher.teacher_id)" :key="obj.id" class="subject-tile">
+            <div v-for="obj in getSubjectsByTeacher(teacher.teacher_id)" :key="getAttemptKey(obj.attempt_type, obj.attempt_type_id)" class="subject-tile">
               <button type="button" class="subject-title" :title="obj.name_subject"
-                @click="handleSetSubject(obj.id)">
+                @click="handleSetSubject(obj.attempt_type, obj.attempt_type_id)">
                 {{ obj.name_short || obj.name_subject }}
               </button>
               <div class="subject-footer">
-                <div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[obj.id] ?? 0)">
-                  {{ latestSubjectPercent[obj.id] ?? 0 }}%
+                <div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey(obj.attempt_type, obj.attempt_type_id)] ?? 0)">
+                  {{ latestSubjectPercent[getAttemptKey(obj.attempt_type, obj.attempt_type_id)] ?? 0 }}%
                 </div>
                 <button v-if="obj.subject_pdf" type="button" class="diagonal pdf-button"
                   title="Открыть PDF" :aria-label="'PDF: ' + obj.name_subject" @click="handleSubjectOpenPdf(obj)">
@@ -248,6 +270,9 @@ export default EducationLevelComponent;
   margin: 0 0 4px;
   line-height: 1.25;
 }
+
+ .general-test-row { margin-top: 6px; }
+.general-test-label { font-size: 13px; line-height: 1.25; margin-bottom: 3px; }
 
 .teacher-card {
   margin: 0;
@@ -308,8 +333,17 @@ export default EducationLevelComponent;
   transition: background-color .15s;
 }
 
-.subject-title:hover {
+.subject-title:not(:disabled):hover {
   background: #e1e9f4;
+}
+
+.subject-tile-disabled {
+  opacity: .6;
+}
+
+.subject-title:disabled {
+  cursor: not-allowed;
+  color: #606266;
 }
 
 .subject-footer {

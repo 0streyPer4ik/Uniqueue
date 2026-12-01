@@ -34,6 +34,28 @@ const router = createRouter({
       meta: { title: "АКИТ тестирование", requiresAuth: false },
     },
     {
+      path: "/testing/education_level/:education_level/mix",
+      name: "show-testing-mix",
+      component: SubjectView,
+      meta: { title: "АКИТ тестирование", requiresAuth: false },
+    },
+    {
+      path: "/testing/education_level/:education_level/mix/0",
+      redirect: to => ({ name: "show-testing-mix", params: { education_level: to.params.education_level }, query: to.query, hash: to.hash }),
+    },
+    {
+      path: "/testing/education_level/:education_level/:attempt_type/:attempt_type_id",
+      name: "show-testing",
+      component: SubjectView,
+      meta: { title: "АКИТ тестирование", requiresAuth: false },
+    },
+    {
+      path: "/testing/:attempt_type/:attempt_type_id",
+      name: "show-testing-legacy",
+      component: SubjectView,
+      meta: { title: "АКИТ тестирование", requiresAuth: false },
+    },
+    {
       path: "/subject/:id",
       name: "show-subject",
       component: SubjectView,

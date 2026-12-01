@@ -1,57 +1,70 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch, reactive, markRaw } from "vue"
+import { ref, onMounted, computed, watch, shallowReactive } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import type { MessageParams } from "element-plus"
-import { GroupsStore, QuestionStore, SubjectsStore, TeachersStore } from "../stores"
-import { ElTable, ElTableColumn, ElMessage } from "element-plus"
+import { GroupsStore, SubjectsStore, TeachersStore } from "../stores"
+import { ElTable, ElTableColumn, ElMessage, ElCheckbox, ElButton } from "element-plus"
 import axios from "axios"
 
-import type { StudentInterface, StudentAttemptInterface, GroupInterface, TeacherInterface } from '../interfaces/QuestionInterface'
+import type { StudentInterface, GroupInterface } from '../interfaces/QuestionInterface'
 
 const route = useRoute()
 const router = useRouter()
 
-const questionStore = QuestionStore()
 const subjectStore = SubjectsStore()
 const groupStore = GroupsStore()
 const teacherStore = TeachersStore()
 
+// Общие настройки и настройки отображения каждой группы хранятся отдельно.
+const settingsKey = 'akit.analyticGroup.v1'
+const readSettings = (key: string): Record<string, unknown> => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch { return {} }
+}
+const writeSettings = (key: string, value: object) => {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Хранилище может быть недоступно. */ }
+}
+const positiveId = (value: unknown): number | null => {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+const saved = readSettings(settingsKey)
+const validDates = (value: unknown): value is string[] => Array.isArray(value) &&
+  value.length === 2 && value.every(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d))) && value[0] <= value[1]
 const groupId = ref<number | null>(null)
-const dates = ref(["2026-09-01", "2030-01-01"])
-const calculationMethod = ref("bestScore")
+const dates = ref<string[] | null>(saved.dates === null ? null : validDates(saved.dates) ? saved.dates : ["2026-09-01", "2030-01-01"])
+const calculationMethod = ref<"bestScore" | "latestScore">(saved.calculationMethod === 'latestScore' ? 'latestScore' : 'bestScore')
 const selectedStudentId = ref<number>(0)
 
+type Attempt = { id: number; date_finish: string; success_percent: number | null; attempt_type: string; attempt_type_id: number | string | null }
+type StudentSummary = Pick<StudentInterface, "id" | "f" | "i"> & { studentAttempts: Attempt[] }
+
 interface StudentsDataInterface {
-  list: StudentInterface[]
+  list: StudentSummary[]
   date: Date
   loading: boolean
 }
 
-const studentsGroupsData: Record<number, StudentsDataInterface> = reactive({})
-const studentsGroupData = computed((): StudentInterface[] => {
+const studentsGroupsData = shallowReactive<Record<number, StudentsDataInterface>>({})
+const studentsGroupData = computed((): StudentSummary[] => {
   if (groupId.value === null || !studentsGroupsData[groupId.value]) {
     return []
   }
-  const startDate = dates.value[0]
-  const endDate = dates.value[1]
+  const startDate = dates.value?.[0]
+  const endDate = dates.value?.[1]
   return studentsGroupsData[groupId.value].list.map(student => {
     return {
       ...student,
       studentAttempts: student.studentAttempts.filter(attempt => {
-        const attemptDate = attempt.date_finish.split(' ')[0]
-        return attemptDate >= startDate && attemptDate <= endDate
+        const attemptDate = attempt.date_finish?.slice(0, 10) || ''
+        return !!attemptDate && (!startDate || attemptDate >= startDate) && (!endDate || attemptDate <= endDate)
       })
     }
   })
 })
-
-const groupName = computed((): string => {
-  if (groupStore.list.length === 0) {
-    return String(groupId.value)
-  }
-  return groupStore.list.find(group => group.academicGroup_id === groupId.value)?.name || String(groupId.value)
-})
-
 
 const groupedAndSortedGroups = computed(() => {
   const groupsMap: Record<string, GroupInterface[]> = {
@@ -77,266 +90,212 @@ const groupedAndSortedGroups = computed(() => {
   }))
 })
 
-const subjectIds = computed((): Array<number> => {
-  if (questionStore.list.length === 0 || subjectStore.list.length === 0 || studentsGroupData.value.length === 0) {
-    return []
-  }
-
-  const seenIds = new Set<number>()
-  const subjects: Array<number> = []
-
-  studentsGroupData.value.forEach(student => {
-    student.studentAttempts.forEach((attempt: any) => {
-      const firstQuestion = attempt.studentAttemptQuestions[0]
-      if (!firstQuestion || seenIds.has(firstQuestion.id_question)) {
-        return
-      }
-      seenIds.add(firstQuestion.id_question)
-      const question = questionStore.getQuestion(firstQuestion.id_question)
-      if (question.value && question.value.id_subject) {
-        const subjectId = question.value.id_subject
-        if (!subjects.includes(subjectId)) {
-          subjects.push(subjectId)
-        }
-      }
-    })
-  })
-  return subjects
-})
-
-
-
-const calculateSubjectStats = (attempts: StudentAttemptInterface[]): Record<string, Record<number, SubjectDateStats> | Record<number, StudentAttemptInterface[]>> => {
-  const stats: Record<number, SubjectDateStats> = {}
-  const subjects: Record<number, StudentAttemptInterface[]> = {}
-
-  attempts.forEach((attempt: any) => {
-    const attemptQuestion = attempt.studentAttemptQuestions[0]
-    if (!attemptQuestion) return
-
-    const question = questionStore.getQuestion(attemptQuestion.id_question)
-    if (question.value && question.value.id_subject) {
-      let subjectId = question.value.id_subject
-
-      if (attempt.attempt_type === "mix") {
-        subjectId = -(subjectStore.getSubject(subjectId)?.teacher ?? 0)
-      }
-
-      if (!subjects[subjectId]) {
-        subjects[subjectId] = []
-      }
-      subjects[subjectId].push(attempt)
-      if (!stats[subjectId]) {
-        stats[subjectId] = {
-          bestResult: '-',
-          count: 0
-        }
-      }
-
-      const percent = attempt.success_percent || 0
-      const current = stats[subjectId]
-      if (current.bestResult === '-' || percent > parseFloat(current.bestResult)) {
-        current.bestResult = formatPercent(percent)
-      }
-      current.count++
-    }
-  })
-
-  return {
-    "stats": stats,
-    "subjects": subjects,
-  }
-}
-
-interface DateGroup {
-  student_id: number,
-  date: string
-  attempts: StudentAttemptInterface[]
-  subjectStats: Record<string, SubjectDateStats>
-  studentAttempts: StudentAttemptInterface[]
-  children: DateGroup[] | any
-}
-
-interface SubjectDateStats {
-  bestResult: string
-  count: number
-}
-
-const formatPercent = (value: number): string => {
-  return isNaN(value) ? '-' : `${value}%`
-}
-
-const tableData = computed(() => {
-  if (questionStore.list.length === 0 || subjectStore.list.length === 0 || studentsGroupData.value.length === 0) {
-    return []
-  }
-
-  return studentsGroupData.value
-    .filter(student => selectedStudentId.value === 0 || selectedStudentId.value === student.id)
-    .map(student => {
-      const children: any = []
-      let startId = student.id * 10000
-
-      const attemptsByDate = student.studentAttempts.reduce((acc, attempt) => {
-        const date = attempt.date_finish?.split(' ')[0] || 'Без даты'
-        if (!acc[date]) acc[date] = []
-        acc[date].push(attempt)
-        return acc
-      }, {} as Record<string, StudentAttemptInterface[]>)
-
-      Object.entries(attemptsByDate).forEach(([date, attempts]) => {
-        const childrenByDate = [{
-          "student_id": ++startId,
-          "studentAttempts": attempts,
-          "attemptsLabels": true,
-          ...calculateSubjectStats(attempts),
-        }]
-
-        children.push({
-          "student_id": ++startId,
-          date: date,
-          studentAttempts: attempts,
-          // "subjects": subjects,
-          ...calculateSubjectStats(attempts),
-          "children": childrenByDate,
-        })
-      })
-
-
-      return {
-        ...student,
-        "student_id": ++startId,
-        ...calculateSubjectStats(student.studentAttempts),
-        "children": children,
-      }
-    })
-})
-
-interface SubjectInfo {
-  subjectId: number
+// API должен возвращать attempt_type_id вместе с каждой попыткой.
+type AttemptMap = Record<string, Attempt[]>
+interface CellSummary { text: string; className: string; count: number }
+interface TestColumn {
+  key: string
   name: string
-  code?: string
-  studentCount: number
-  totalAttempts: number
-  averageSuccess: number
-  bestResult: number
-  worstResult: number
+  disabled?: boolean
+  title?: string
 }
-const usingSubjectsList = computed(() => {
-  if (!subjectIds.value.length) return []
-
-  const subjects: SubjectInfo[] = []
-  subjectIds.value.forEach(subjectId => {
-    const subjectFromStore = subjectStore.getSubject(subjectId)
-    let studentCount = 0
-    let totalAttempts = 0
-    const successPercents: number[] = []
-
-    studentsGroupData.value.forEach(student => {
-      if (student.subjects && student.subjects[subjectId]) {
-        const attempts = student.subjects[subjectId]
-        studentCount += 1
-        totalAttempts += attempts.length
-
-        attempts.forEach((attempt: any) => {
-          successPercents.push(attempt.success_percent)
-        })
-      }
-    })
-
-    const averageSuccess = successPercents.length > 0
-      ? Number((successPercents.reduce((sum, val) => sum + val, 0) / successPercents.length).toFixed(2))
-      : 0
-
-    const bestResult = successPercents.length > 0 ? Math.max(...successPercents) : 0
-    const worstResult = successPercents.length > 0 ? Math.min(...successPercents) : 0
-
-    subjects.push({
-      subjectId: subjectId,
-      name: subjectFromStore?.name_short || `Предмет ${subjectId}`,
-      studentCount,
-      totalAttempts,
-      averageSuccess,
-      bestResult,
-      worstResult
-    })
-  })
-  return subjects
+interface TableRow {
+  student_id: string
+  id?: number
+  f?: string
+  i?: string
+  date?: string
+  studentAttempts: Attempt[]
+  attemptsByType: AttemptMap
+  cells: Record<string, CellSummary>
+  attemptsLabels?: boolean
+  hasChildren?: boolean
 }
-)
+const attemptKey = (attempt: Attempt): string | null => {
+  const type = attempt.attempt_type
+  if (!['mix', 'subject', 'teacher', 'competence', 'competenceGroup'].includes(type)) return null
+  const raw = attempt.attempt_type_id
+  if (raw == null || String(raw).trim() === '') return null
+  const id = Number(raw)
+  if (!Number.isInteger(id) || (type === 'mix' ? id !== 0 : id <= 0)) return null
+  return `${type}:${id}`
+}
+const indexAttempts = (attempts: Attempt[]): AttemptMap => {
+  const result: AttemptMap = {}
+  for (const attempt of attempts) {
+    const key = attemptKey(attempt)
+    if (key) (result[key] ??= []).push(attempt)
+  }
+  return result
+}
+const observedKeys = computed(() => new Set(studentsGroupData.value.flatMap(student =>
+  student.studentAttempts.map(attemptKey).filter((key): key is string => key !== null))))
+const idsOf = (type: string): number[] => Array.from(observedKeys.value)
+  .filter(key => key.startsWith(`${type}:`))
+  .map(key => Number(key.split(':')[1])).sort((a, b) => a - b)
+const unmappedCount = computed(() => studentsGroupData.value.reduce((sum, student) =>
+  sum + student.studentAttempts.filter(attempt => !attemptKey(attempt)).length, 0))
 
-
-const usingSubjectsListGroupedByTeacher = computed(() => {
-  if (!usingSubjectsList.value.length || !teacherStore.list.length) return []
-  const subjects = usingSubjectsList.value
-  const groupedByTeacher: {
-    teacher: TeacherInterface
-    subjects: SubjectInfo[]
-  }[] = []
-
-  teacherStore.list.forEach(teacher => {
-    const teacherSubjects = subjects.filter(subject => {
-      const subjectFromStore = subjectStore.getSubject(subject.subjectId)
-      return subjectFromStore?.teacher === teacher.teacher_id
-    })
-
-    if (teacherSubjects.length > 0) {
-
-      // const teacherSubjectsIds = teacherSubjects.map(subject => parseInt(subject.subjectId)).sort((a, b) => a - b).join(",")
-      teacherSubjects.unshift({
-        subjectId: -teacher.teacher_id,
-        name: "случайно",
-        studentCount: 0,
-        totalAttempts: 0,
-        averageSuccess: 0,
-        bestResult: 0,
-        worstResult: 0,
-      })
-      groupedByTeacher.push({
-        teacher,
-        subjects: teacherSubjects
-      })
-    }
-  })
-
-  return groupedByTeacher
+// Метаданные группы могут отсутствовать в старом API /groups.
+const selectedGroup = computed(() => groupStore.list.find(group => group.academicGroup_id === groupId.value) as (GroupInterface & { semestr?: number; education_level?: number | null }) | undefined)
+const completedSemesters = computed(() => {
+  const current = Number(selectedGroup.value?.semestr)
+  const level = Number(selectedGroup.value?.education_level)
+  if (!Number.isInteger(current) || current < 1 || ![1, 2].includes(level)) return []
+  return Array.from({ length: Math.min(current - 1, level === 2 ? 4 : 8) }, (_, i) => i + 1)
 })
+const generalColumns = computed<TestColumn[]>(() => [
+  { key: 'mix:0', name: 'Все предметы' },
+  ...completedSemesters.value.filter(n => n % 2 === 0).map(n => ({ key: `course:${n / 2}`, name: `Курс ${n / 2}`, disabled: true })),
+])
+const semesterColumns = computed<TestColumn[]>(() => completedSemesters.value.map(n => ({ key: `semester:${n}`, name: `Семестр ${n}`, disabled: true })))
+// ID групп ПК/ОПК/ОК ещё не определены: не связываем их с произвольными числами.
+const competenceGroupColumns = computed<TestColumn[]>(() => [
+  ...['ПК', 'ОПК', 'ОК'].map(name => ({ key: `pending:${name}`, name, disabled: true })),
+  ...idsOf('competenceGroup').map(id => ({ key: `competenceGroup:${id}`, name: `Группа ${id}` })),
+])
+const competenceColumns = computed<TestColumn[]>(() => idsOf('competence').map(id => ({ key: `competence:${id}`, name: `Комп. ${id}`, title: `Компетенция ID ${id}` })))
+const usingSubjectsListGroupedByTeacher = computed(() => {
+  const groups = new Map<number | null, { key: string; name: string; columns: TestColumn[] }>()
+  const ensure = (id: number | null) => {
+    let group = groups.get(id)
+    if (!group) {
+      const teacher = teacherStore.list.find(t => t.teacher_id === id)
+      group = { key: `teacher-group:${id}`, name: teacher?.f || (id === null ? 'Без преподавателя' : `Преподаватель ${id}`), columns: [] }
+      if (id !== null) group.columns.push({ key: `teacher:${id}`, name: 'случайно' })
+      groups.set(id, group)
+    }
+    return group
+  }
+  for (const id of idsOf('teacher')) ensure(id)
+  // Предметы — в порядке первого появления попытки, как в исходной таблице.
+  const subjectIds = Array.from(observedKeys.value)
+    .filter(key => key.startsWith('subject:'))
+    .map(key => Number(key.split(':')[1]))
+  for (const id of subjectIds) {
+    const subject = subjectStore.getSubject(id)
+    ensure(subject?.teacher ?? null).columns.push({ key: `subject:${id}`, name: subject?.name_short || `Предмет ${id}`, title: subject?.name_subject })
+  }
+  // Преподаватели — в исходном порядке TeachersStore, без сортировки по ФИО.
+  const ordered = [] as Array<{ key: string; name: string; columns: TestColumn[] }>
+  for (const teacher of teacherStore.list) {
+    const group = groups.get(teacher.teacher_id)
+    if (group) {
+      ordered.push(group)
+      groups.delete(teacher.teacher_id)
+    }
+  }
+  // Не теряем попытки преподавателей, отсутствующих в справочнике.
+  return [...ordered, ...groups.values()]
+})
+const allColumnGroups = computed(() => [
+  { key: 'general', name: 'По курсам', columns: generalColumns.value },
+  { key: 'semesters', name: 'По семестрам', columns: semesterColumns.value },
+  { key: 'competenceGroups', name: 'По группам компетенций', columns: competenceGroupColumns.value },
+  { key: 'competences', name: 'Компетенции', columns: competenceColumns.value },
+  ...usingSubjectsListGroupedByTeacher.value,
+].filter(group => group.columns.length > 0))
+
+// Скрываем только столбцы, не изменяя исходные результаты и число попыток.
+const hiddenColumnGroups = ref<string[]>([])
+const columnFilters = computed(() => [
+  { key: 'general', name: 'Курсы', keys: ['general'] },
+  { key: 'semesters', name: 'Семестры', keys: ['semesters'] },
+  { key: 'competences', name: 'Компетенции', keys: ['competenceGroups', 'competences'] },
+  ...usingSubjectsListGroupedByTeacher.value.map(group => ({ key: group.key, name: group.name, keys: [group.key] })),
+])
+const isFilterChecked = (keys: string[]) => keys.every(key => !hiddenColumnGroups.value.includes(key))
+const setFilter = (keys: string[], checked: boolean) => {
+  const hidden = new Set(hiddenColumnGroups.value)
+  for (const key of keys) {
+    if (checked) hidden.delete(key)
+    else hidden.add(key)
+  }
+  hiddenColumnGroups.value = Array.from(hidden)
+}
+const showAllColumns = () => { hiddenColumnGroups.value = [] }
+const hideAllColumns = () => { hiddenColumnGroups.value = columnFilters.value.flatMap(filter => filter.keys) }
+const columnGroups = computed(() => allColumnGroups.value.filter(group => !hiddenColumnGroups.value.includes(group.key)))
+const columnByKey = computed(() => new Map(allColumnGroups.value.flatMap(g => g.columns.map(c => [c.key, c] as const))))
+const EMPTY_CELL: CellSummary = { text: '', className: '', count: 0 }
+const summarize = (attemptsByType: AttemptMap): Record<string, CellSummary> => {
+  const cells: Record<string, CellSummary> = {}
+  for (const [key, attempts] of Object.entries(attemptsByType)) {
+    let score = 0
+    if (calculationMethod.value === 'latestScore') {
+      let latestTime = -Infinity
+      let latestId = -Infinity
+      for (const attempt of attempts) {
+        const percent = validPercent(attempt)
+        const time = Date.parse(attempt.date_finish.replace(' ', 'T'))
+        if (percent === null || !Number.isFinite(time)) continue
+        const id = Number(attempt.id)
+        if (time > latestTime || (time === latestTime && id > latestId)) {
+          latestTime = time
+          latestId = id
+          score = percent
+        }
+      }
+    } else {
+      for (const attempt of attempts) score = Math.max(score, validPercent(attempt) ?? 0)
+    }
+    cells[key] = { text: score === 0 ? '' : `${score}%`, count: attempts.length,
+      className: [score === 0 ? '' : getSuccessTagType(score), attempts.length > 1 ? 'attempts-indicator' : ''].filter(Boolean).join(' ') }
+  }
+  return cells
+}
+const tableData = computed<TableRow[]>(() => studentsGroupData.value
+  .filter(student => selectedStudentId.value === 0 || selectedStudentId.value === student.id)
+  .map(student => {
+    const attemptsByType = indexAttempts(student.studentAttempts)
+    return { ...student, student_id: `student:${student.id}`, attemptsByType,
+      cells: summarize(attemptsByType), hasChildren: student.studentAttempts.length > 0 }
+  }))
+// Даты и отдельные попытки создаются только при раскрытии строки.
+const loadChildren = (row: TableRow, _treeNode: unknown, resolve: (rows: TableRow[]) => void) => {
+  if (row.date) {
+    resolve([{ student_id: `${row.student_id}:details`, studentAttempts: row.studentAttempts,
+      attemptsByType: row.attemptsByType, cells: row.cells, attemptsLabels: true }])
+    return
+  }
+  const byDate: Record<string, Attempt[]> = {}
+  for (const attempt of row.studentAttempts) {
+    const date = attempt.date_finish.slice(0, 10)
+    ;(byDate[date] ??= []).push(attempt)
+  }
+  resolve(Object.entries(byDate).sort(([a], [b]) => b.localeCompare(a)).map(([date, attempts]) => {
+    const attemptsByType = indexAttempts(attempts)
+    return { student_id: `${row.student_id}:date:${date}`, date, studentAttempts: attempts,
+      attemptsByType, cells: summarize(attemptsByType), hasChildren: true }
+  }))
+}
+// Сбрасываем кеш раскрытых строк только при смене набора данных, не при переключении столбцов.
+const tableRevision = ref(0)
+watch([tableData, calculationMethod], () => { tableRevision.value++ }, { flush: 'pre' })
 
 const loadData = async () => {
-  if (!groupId.value) {
-    return
-  }
-
-  if (studentsGroupsData[groupId.value]) {
-    return
-  }
-
-  if (!studentsGroupsData[groupId.value]) {
-    studentsGroupsData[groupId.value] = {
-      list: [],
-      date: new Date,
-      loading: true,
-    }
-  }
-  const studentsGroupItem = studentsGroupsData[groupId.value]
-  studentsGroupItem.loading = true
+  const id = groupId.value
+  if (!id || studentsGroupsData[id]) return
+  studentsGroupsData[id] = { list: [], date: new Date(), loading: true }
   try {
-    const response = await axios.get('/analytic/student-group-summary', {
-      params: { group_id: groupId.value }
-    })
-    studentsGroupItem.list = markRaw(response.data)
+    const response = await axios.get('/analytic/student-group-summary', { params: { group_id: id } })
+    // Явная проекция: вложенные вопросы не сохраняются и не попадают в реактивность.
+    const list: StudentSummary[] = (response.data as StudentSummary[]).map(student => ({
+      id: student.id, f: student.f, i: student.i,
+      studentAttempts: (student.studentAttempts || []).map(a => ({
+        id: a.id, date_finish: a.date_finish, success_percent: a.success_percent,
+        attempt_type: a.attempt_type, attempt_type_id: a.attempt_type_id
+      }))
+    }))
+    studentsGroupsData[id] = { list, date: new Date(), loading: false }
   } catch (err) {
+    delete studentsGroupsData[id]
     console.log(err)
-    ElMessage({
-      message: "Ошибка загрузки данных",
-      type: "error",
-    } as MessageParams)
-  } finally {
-    studentsGroupItem.loading = false
+    ElMessage({ message: 'Ошибка загрузки данных', type: 'error' } as MessageParams)
   }
 }
 
-const getSuccessTagType = (success: number | string) => {
+const getSuccessTagType = (success: number | string): 'info' | 'success' | 'warning' | 'danger' => {
   const normalized = String(success).trim()
   if (normalized === '-' || normalized === '') {
     return 'info'
@@ -350,48 +309,20 @@ const getSuccessTagType = (success: number | string) => {
   return 'danger'
 }
 
-const getStat = (data: StudentAttemptInterface[]): StatResult => {
-  if (!data || data.length === 0) {
-    return {
-      best: ' ',
-      worst: ' ',
-      count: 0
-    }
-  }
-
-  const sorted = [...data].sort((a, b) =>
-    (b.success_percent || 0) - (a.success_percent || 0)
-  )
-
-  return {
-    best: `${sorted[0].success_percent}`,
-    worst: `${sorted[sorted.length - 1].success_percent}`,
-    count: data.length
-  }
+const validPercent = (attempt: Attempt): number | null => {
+  const raw = attempt.success_percent
+  if (raw == null || String(raw).trim() === '') return null
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : null
 }
-
-interface StatResult {
-  best: string
-  worst: string
-  count: number
-}
-
-const getCellClassName = ({ row, column }: { row: StudentInterface; column: any }) => {
-  if (row.attemptsLabels) {
-    return 'attempts-labels'
-  }
-  if (!column.columnKey?.startsWith('subject-')) {
-    return
-  }
-  const subjectId = Number(column.columnKey.replace('subject-', ''))
-  const addClass = (row.subjects?.[subjectId]?.length || 0) > 1 ? ' attempts-indicator' : ''
-  const stat = getStat(row.subjects?.[subjectId] || [])
-  const percent = parseFloat(stat.best)
-
-  if (isNaN(percent)) return 'no-data-cell'
-  if (percent >= 90) return 'success' + addClass
-  if (percent >= 75) return 'warning' + addClass
-  return 'danger' + addClass
+const getCellClassName = ({ row, column }: { row: TableRow; column: { columnKey?: string } }): string => {
+  const key = column.columnKey
+  if (!key) return ''
+  const test = columnByKey.value.get(key)
+  if (!test) return ''
+  if (test.disabled) return 'no-data-cell'
+  if (row.attemptsLabels) return 'attempts-labels'
+  return (row.cells[key] || EMPTY_CELL).className
 }
 
 const studentsList = computed(() => [
@@ -402,27 +333,48 @@ const studentsList = computed(() => [
   }))
 ])
 
+// При переключении группы восстанавливаем её фильтры до записи новых настроек.
+let restoringGroup = false
+const groupSettingsKey = (id: number) => `${settingsKey}.group.${id}`
+const saveGeneralSettings = () => writeSettings(settingsKey, {
+  groupId: groupId.value,
+  dates: dates.value,
+  calculationMethod: calculationMethod.value
+})
+const saveGroupSettings = () => {
+  if (restoringGroup || groupId.value === null) return
+  writeSettings(groupSettingsKey(groupId.value), {
+    selectedStudentId: selectedStudentId.value,
+    hiddenColumnGroups: hiddenColumnGroups.value
+  })
+}
+watch([dates, calculationMethod], saveGeneralSettings, { deep: true, flush: 'sync' })
+watch([selectedStudentId, hiddenColumnGroups], saveGroupSettings, { deep: true, flush: 'sync' })
 watch(groupId, (newId, oldId) => {
-  if (newId !== oldId && newId !== null) {
-    loadData()
+  if (newId === oldId) return
+  restoringGroup = true
+  try {
+    const groupSettings = newId === null ? {} : readSettings(groupSettingsKey(newId))
+    selectedStudentId.value = positiveId(groupSettings.selectedStudentId) ?? 0
+    hiddenColumnGroups.value = Array.isArray(groupSettings.hiddenColumnGroups)
+      ? groupSettings.hiddenColumnGroups.filter((key): key is string => typeof key === 'string') : []
+  } finally { restoringGroup = false }
+  saveGeneralSettings()
+  if (newId !== null) void loadData()
+}, { flush: 'sync' })
+
+// Сбрасываем устаревший фильтр студента только после загрузки группы, не при пустом периоде.
+watch(() => groupId.value === null ? undefined : studentsGroupsData[groupId.value], data => {
+  if (data && !data.loading && selectedStudentId.value !== 0 &&
+      !data.list.some(student => student.id === selectedStudentId.value)) {
+    selectedStudentId.value = 0
   }
-}, { immediate: false })
-
-// watch(tableData, (newId, oldId) => {
-// }, { immediate: false })
-
+})
 
 const handleGroupChange = (selectedId: number) => {
-  if (!selectedId) return
-
-  // Формируем новый путь с подстановкой ID
+  if (!positiveId(selectedId)) return
   const newPath = `/analytic/group/${selectedId}`
-
-  // Проверяем, не находимся ли уже на этом маршруте
-  if (route.path === newPath) return
-
-  // Подменяем URL без полного перехода — не добавляем запись в историю браузера
-  router.replace(newPath)
+  if (route.path !== newPath) void router.replace(newPath)
 }
 
 const datesShortcuts = [
@@ -459,9 +411,14 @@ const datesShortcuts = [
 ]
 
 
-onMounted(() => {
-  groupId.value = parseInt(route.params.id as string)
-})
+const restoreRouteGroup = () => {
+  const explicitId = positiveId(route.params.id)
+  const id = explicitId ?? positiveId(readSettings(settingsKey).groupId)
+  groupId.value = id
+  if (id !== null && explicitId === null) handleGroupChange(id)
+}
+onMounted(restoreRouteGroup)
+watch(() => route.params.id, restoreRouteGroup)
 </script>
 
 <template>
@@ -472,8 +429,9 @@ onMounted(() => {
         <el-option v-for="student in studentsList" :key="student.value" :label="student.label" :value="student.value" />
       </el-select>
       Сводная таблица
-      <el-select v-model="calculationMethod" style="width: 200px">
+      <el-select v-model="calculationMethod" style="width: 230px">
         <el-option label="лучший результат" value="bestScore" />
+        <el-option label="самый новый результат" value="latestScore" />
       </el-select>
       студентов группы
       <el-select v-model="groupId" placeholder="Выберите группу" style="width: 200px" @change="handleGroupChange">
@@ -486,23 +444,46 @@ onMounted(() => {
       <el-date-picker v-model="dates" type="daterange" unlink-panels start-placeholder="дата начала" end-placeholder="дата окончания" :shortcuts="datesShortcuts" format="YYYY-MM-DD" value-format="YYYY-MM-DD" />
       включительно
     </h2>
-    <el-table :data="tableData" border :row-key="(row) => row.student_id" :cell-class-name="getCellClassName" max-height="calc(100vh - 120px)">
+    <div class="column-filters" aria-label="Видимые столбцы таблицы">
+      <div class="column-filter-row">
+        <span class="column-filter-label">Показывать:</span>
+        <el-checkbox v-for="filter in columnFilters.slice(0, 3)" :key="filter.key"
+          border size="small" :model-value="isFilterChecked(filter.keys)"
+          @change="setFilter(filter.keys, $event === true)">{{ filter.name }}</el-checkbox>
+        <el-button size="small" @click="showAllColumns">Все</el-button>
+        <el-button size="small" @click="hideAllColumns">Ничего</el-button>
+      </div>
+      <div v-if="columnFilters.length > 3" class="column-filter-row">
+        <span class="column-filter-label">Преподаватели:</span>
+        <el-checkbox v-for="filter in columnFilters.slice(3)" :key="filter.key"
+          border size="small" :model-value="isFilterChecked(filter.keys)"
+          @change="setFilter(filter.keys, $event === true)">{{ filter.name }}</el-checkbox>
+      </div>
+    </div>
+    <div v-if="unmappedCount" class="analytic-warning">Попыток без корректного типа или ID: {{ unmappedCount }}. Они учтены в общем количестве, но не распределены по тестам.</div>
+    <el-table  :key="tableRevision" :data="tableData" lazy :load="loadChildren" :tree-props="{ hasChildren: 'hasChildren' }" border :row-key="(row) => String(row.student_id)" :cell-class-name="getCellClassName" max-height="calc(100vh - 210px)">
       <el-table-column fixed label="Студент" align="center">
         <el-table-column prop="id" label="№" width="100" align="center"></el-table-column>
         <el-table-column prop="f" label="Фамилия" width="125"></el-table-column>
         <el-table-column prop="i" label="Имя" width="125"></el-table-column>
       </el-table-column>
 
-      <el-table-column :label="teachersSubjects.teacher.f" align="left" v-for="teachersSubjects in usingSubjectsListGroupedByTeacher" :key="teachersSubjects.teacher.teacher_id">
-        <el-table-column :label="subject.name" :column-key="`subject-${subject.subjectId}`" align="center" v-for="subject in teachersSubjects.subjects" :key="subject.subjectId" width="70">
+      <el-table-column v-for="group in columnGroups" :key="group.key" :label="group.name" align="left">
+        <el-table-column v-for="test in group.columns" :key="test.key" :label="test.name" :column-key="test.key"
+          align="center" :width="test.key === 'mix:0' ? 120 : 85" show-overflow-tooltip>
+          <template #header>
+            <span :title="test.title || (test.disabled ? 'Пока недоступно' : test.name)">{{ test.name }}</span>
+          </template>
           <template #default="scope">
-            <div v-if="scope.row.attemptsLabels">
-              <el-tag v-for="attempt in scope.row.subjects[subject.subjectId]" :key="attempt.id" :type="getSuccessTagType(attempt.success_percent)" :title="attempt.id">
-                {{ attempt.success_percent }}%
+            <span v-if="test.disabled">—</span>
+            <div v-else-if="scope.row.attemptsLabels">
+              <el-tag v-for="attempt in (scope.row.attemptsByType[test.key] || [])" :key="attempt.id"
+                :type="getSuccessTagType(validPercent(attempt) ?? '-')" :title="String(attempt.id)">
+                {{ validPercent(attempt) === null ? '—' : `${validPercent(attempt)}%` }}
               </el-tag>
             </div>
-            <div v-else-if="scope.row.subjects[subject.subjectId]" :data-attempts="scope.row.subjects[subject.subjectId].length">
-              {{ getStat(scope.row.subjects[subject.subjectId]).best }}%
+            <div v-else :data-attempts="(scope.row.cells[test.key] || EMPTY_CELL).count">
+              {{ (scope.row.cells[test.key] || EMPTY_CELL).text }}
             </div>
           </template>
         </el-table-column>
@@ -520,6 +501,53 @@ onMounted(() => {
 </template>
 
 <style lang="scss">
+.column-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+.column-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+}
+.column-filter-label { font-size: 13px; font-weight: 600; }
+.column-filters .el-checkbox, .column-filters .el-button { margin: 0; }
+.column-filters .el-checkbox.is-bordered.is-checked { background: var(--el-color-primary-light-9); }
+
+/* Исправляем только панель фильтров в тёмной теме, не меняя цвета таблицы. */
+@media (prefers-color-scheme: dark) {
+  .student-summary .column-filters {
+    background: var(--color-background-soft, #222);
+    border-color: var(--color-border-hover, #555);
+    color: var(--color-heading, #fff);
+  }
+  .student-summary .column-filter-label { color: #eee; }
+  .student-summary .column-filters .el-checkbox.is-bordered {
+    background: #282828;
+    border-color: #666;
+  }
+  .student-summary .column-filters .el-checkbox .el-checkbox__label { color: #eee; }
+  .student-summary .column-filters .el-checkbox.is-bordered.is-checked {
+    background: #24384b;
+    border-color: #409eff;
+  }
+  .student-summary .column-filters .el-checkbox.is-checked .el-checkbox__label { color: #d3eaff; }
+  .student-summary .column-filters .el-button {
+    background: #282828;
+    color: #eee;
+    border-color: #666;
+  }
+}
+
+.analytic-warning { color: var(--el-color-warning); margin-bottom: 6px; }
+
 .student-summary {
   padding: 20px;
   grid-column: 1 / -1;
@@ -530,13 +558,13 @@ td.success {
   color: var(--el-color-success) !important;
 }
 
-/* Жёлтый — предупреждение (60–79 %) */
+/* Жёлтый — предупреждение (75–89 %) */
 td.warning {
   background-color: var(--el-color-warning-light-9) !important;
   color: var(--el-color-warning) !important;
 }
 
-/* Красный — неудовлетворительно (< 60 %) */
+/* Красный — неудовлетворительно (< 75 %) */
 td.danger {
   background-color: var(--el-color-danger-light-9) !important;
   color: var(--el-color-danger) !important;

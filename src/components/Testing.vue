@@ -1,4 +1,6 @@
 <script lang="ts">
+import { validAttemptId, isAttemptType } from "@/interfaces/AttemptType"
+import type { AttemptType } from "@/interfaces/AttemptType"
 import { Options, Vue } from "vue-class-component"
 import QuestionComponent from "../components/Question.vue"
 import type { QuestionData } from "../interfaces/QuestionInterface.ts"
@@ -9,6 +11,9 @@ import { ProfileStore, SubjectsStore } from "@/stores";
 
 @Options({
   props: {
+    attempt_type: { type: String as () => AttemptType, required: true },
+    attempt_type_id: { type: Number, required: true },
+    test_title: { type: String, default: "" },
     questions: {
       type: Array as () => QuestionData[],
       required: true,
@@ -32,6 +37,9 @@ import { ProfileStore, SubjectsStore } from "@/stores";
   }
 })
 class TestingComponent extends Vue {
+  attempt_type!: AttemptType
+  attempt_type_id!: number
+  test_title!: string
   questions!: QuestionData[]
   id_subjects!: number[]
   answers: Record<number, boolean | null> = {}
@@ -62,6 +70,8 @@ class TestingComponent extends Vue {
   }
 
   showFinalResults() {
+    if (this.showResults || !this.questions.length || !isAttemptType(this.attempt_type) ||
+      !validAttemptId(this.attempt_type, this.attempt_type_id) || this.attempt_type === "competenceGroup") return
     this.stopTimer()
     this.showResults = true
 
@@ -79,7 +89,8 @@ class TestingComponent extends Vue {
       date_begin: this.formatDateTime(startDate),
       date_finish: this.formatDateTime(),
       success_percent: this.results.percentCorrect,
-      attempt_type: this.id_subjects.length == 1 ? 'subject' : 'mix',
+      attempt_type: this.attempt_type,
+      attempt_type_id: this.attempt_type_id,
     }
 
     axios
@@ -132,7 +143,7 @@ class TestingComponent extends Vue {
       correctAnswers,
       wrongAnswers,
       unansweredQuestions: totalQuestions - answeredQuestions,
-      percentCorrect: Math.floor(correctAnswers / totalQuestions * 100),
+      percentCorrect: totalQuestions ? Math.floor(correctAnswers / totalQuestions * 100) : 0,
     }
   }
 
@@ -200,6 +211,8 @@ class TestingComponent extends Vue {
   }
 
   startTimer(): void {
+    this.stopTimer();
+    if (this.showResults || !this.questions.length) return;
     this.totalTime = this.questions.length * 60;
     this.remainingTime = this.totalTime;
 
@@ -228,6 +241,10 @@ class TestingComponent extends Vue {
 
 
 
+  mounted(): void {
+    if (this.questions.length) this.startTimer()
+  }
+
   beforeUnmount(): void {
     this.stopTimer();
   }
@@ -241,6 +258,7 @@ export default TestingComponent;
   <div class="container">
     <main class="questions-main">
       <div style="padding-bottom: 4em;">
+        <h1 v-if="test_title">{{ test_title }}</h1>
         <h2 v-for="subject in subjectsNames" :key="subject.id" style="border-bottom: 1px solid gray;">{{ subject.name_subject }}</h2>
       </div>
       <QuestionComponent v-for="(qData, index) in questions" :key="qData.id" :qData="qData" :index="index" :showResults="showResults" @answer-submitted="handleAnswerSubmitted" :id="`question-${index}`"></QuestionComponent>
