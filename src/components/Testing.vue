@@ -45,6 +45,7 @@ class TestingComponent extends Vue {
   answers: Record<number, boolean | null> = {}
   showResults = false
   showQuestionDescriptionOnSide = false
+  showFullSubjectNames = false
 
   subjectsStore = SubjectsStore()
 
@@ -191,9 +192,20 @@ class TestingComponent extends Vue {
 
   get subjectsNames() {
     return this.subjectsStore.list
-      .filter(el => this.id_subjects.includes(el.id))
+      .filter(el => this.id_subjects.includes(Number(el.id)))
   }
 
+
+  get testingTitle(): string {
+    if (this.test_title) return this.test_title
+    switch (this.attempt_type) {
+      case 'mix': return 'Тестирование по всем предметам'
+      case 'teacher': return 'Тестирование по предметам преподавателя'
+      case 'competence': return `Тестирование по компетенции №${this.attempt_type_id}`
+      case 'competenceGroup': return `Тестирование по группе компетенций №${this.attempt_type_id}`
+      default: return 'Тестирование по предмету'
+    }
+  }
 
   private totalTime: number = 0;
   private remainingTime: number = 0;
@@ -258,8 +270,22 @@ export default TestingComponent;
   <div class="container">
     <main class="questions-main">
       <div style="padding-bottom: 4em;">
-        <h1 v-if="test_title">{{ test_title }}</h1>
-        <h2 v-for="subject in subjectsNames" :key="subject.id" style="border-bottom: 1px solid gray;">{{ subject.name_subject }}</h2>
+        <h1>{{ testingTitle }}</h1>
+        <div v-if="subjectsNames.length > 5" class="test-subject-list">
+          <span>Дисциплины ({{ subjectsNames.length }}): </span>
+          <el-button link type="primary" :aria-expanded="showFullSubjectNames"
+            @click="showFullSubjectNames = !showFullSubjectNames">
+            {{ showFullSubjectNames ? 'Показать короткие названия' : 'Показать полные названия' }}
+          </el-button>
+          <div v-if="!showFullSubjectNames" class="test-short-names">
+            <span v-for="subject in subjectsNames" :key="subject.id" :title="subject.name_subject">
+              {{ subject.name_short || subject.name_subject }}
+            </span>
+          </div>
+        </div>
+        <template v-if="subjectsNames.length <= 5 || showFullSubjectNames">
+          <h2 v-for="subject in subjectsNames" :key="subject.id" style="border-bottom: 1px solid gray;">{{ subject.name_subject }}</h2>
+        </template>
       </div>
       <QuestionComponent v-for="(qData, index) in questions" :key="qData.id" :qData="qData" :index="index" :showResults="showResults" @answer-submitted="handleAnswerSubmitted" :id="`question-${index}`"></QuestionComponent>
 
@@ -269,8 +295,13 @@ export default TestingComponent;
           <el-tag :type="getTagType(results.percentCorrect)" effect="dark">
             {{ results.percentCorrect }}%
           </el-tag>
-          <small><span v-for="subject in subjectsNames" :key="subject.id" style="display: inline-block; padding-left: 1em;">{{ subject.name_short }}</span></small>
         </h2>
+        <p><strong>Вид тестирования:</strong> {{ testingTitle }}</p>
+        <div class="test-short-names report-subjects">
+          <span v-for="subject in subjectsNames" :key="subject.id" :title="subject.name_subject">
+            {{ subject.name_short || subject.name_subject }}
+          </span>
+        </div>
         <p>Всего вопросов: {{ results.totalQuestions }}</p>
         <p>Отвечено: {{ results.answeredQuestions }}</p>
         <p>Правильных ответов: {{ results.correctAnswers }}</p>
@@ -345,6 +376,11 @@ export default TestingComponent;
 </template>
 
 <style scoped>
+.test-subject-list { margin-top: 8px; }
+.test-short-names { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
+.test-short-names span { padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.9em; }
+.report-subjects { color: #333; margin-bottom: 12px; }
+
 #educationTypeSelect {
   display: flex;
 

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
-import { QuestionStore, SubjectsStore, ProfileStore } from '../stores'
+import { QuestionStore, SubjectsStore, ProfileStore, TeachersStore } from '../stores'
 import TestingComponent from '../components/Testing.vue'
 import type { QuestionInterface } from '@/interfaces/QuestionInterface'
 import { isAttemptType, validAttemptId } from '@/interfaces/AttemptType'
@@ -12,6 +12,7 @@ const route = useRoute()
 const questionsStore = QuestionStore()
 const subjectsStore = SubjectsStore()
 const profileStore = ProfileStore()
+const teachersStore = TeachersStore()
 const attemptType = computed<AttemptType | null>(() => {
   if (route.name === 'show-testing-mix') return 'mix'
   const value = route.params.attempt_type ?? (route.name === 'show-subject' ? 'subject' : '')
@@ -63,11 +64,12 @@ watch(sessionKey, async (_, __, onCleanup) => {
 
 const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   if (Number(subject.enabled) !== 1) return false
+  // Все виды тестирования: только предметы завершённых семестров.
+  if (!(Number(subject.semestr) < Number(profileStore.group.semestr))) return false
   if (scopeLevel.value !== null && Number(subject.education_level) !== scopeLevel.value) return false
   switch (attemptType.value) {
     case 'subject': return Number(subject.id) === attemptId.value
-    case 'teacher': return Number(subject.teacher) === attemptId.value &&
-      Number(subject.semestr) <= profileStore.group.semestr
+    case 'teacher': return Number(subject.teacher) === attemptId.value
     case 'mix':
     case 'competence': return true
     default: return false
@@ -238,7 +240,13 @@ const subjectIds = computed(() => [...new Set(sessionQuestions.value.map(q => Nu
 const title = computed(() => {
   switch (attemptType.value) {
     case 'mix': return 'Тестирование по всем предметам'
-    case 'teacher': return 'Тестирование по предметам преподавателя'
+    case 'teacher': {
+      const teacher = teachersStore.list.find(t => Number(t.teacher_id) === attemptId.value)
+      const name = teacher ? [teacher.f, teacher.i, teacher.o].filter(Boolean).join(' ') : ''
+      return `Тестирование по предметам преподавателя${name ? ': ' + name : ''}`
+    }
+    case 'subject': return 'Тестирование по предмету'
+    case 'competenceGroup': return `Тестирование по группе компетенций №${attemptId.value}`
     case 'competence': return `Тестирование по компетенции №${attemptId.value}`
     default: return ''
   }
