@@ -1,14 +1,18 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component"
-import { ProfileStore, SubjectsStore, TeachersStore } from "@/stores"
+import { ProfileStore, SubjectsStore, TeachersStore, QuestionStore } from "@/stores"
 import type { SubjectInterface } from "@/interfaces/QuestionInterface"
+import { CompetenceGroup, competenceGroupIds, competenceGroupName, isAttemptType } from "@/interfaces/AttemptType"
+import type { AttemptType } from "@/interfaces/AttemptType"
 import axios from "axios"
 import type { AxiosResponse } from "axios"
 
 @Options({
+  watch: { "$route.params.id": function (value: string) { this.id_level = Number(value) } },
 })
 class EducationLevelComponent extends Vue {
   subjectsStore = SubjectsStore()
+  questionsStore = QuestionStore()
   teachersStore = TeachersStore()
   profileStore = ProfileStore()
 
@@ -34,8 +38,8 @@ class EducationLevelComponent extends Vue {
   // Только завершённые семестры: semestr — текущий семестр студента.
   get completedSemesters(): number[] {
     const group = this.profileStore.getUser?.group
-    if (!group || Number(group.education_level) !== this.id_level) return []
-    const current = Number(group.semestr)
+    if (group && Number(group.education_level) !== this.id_level) return []
+    const current = Number(this.profileStore.group.semestr)
     if (!Number.isInteger(current) || current < 1) return []
     const limit = this.id_level === 2 ? 4 : 8
     return Array.from({ length: Math.min(current - 1, limit) }, (_, i) => i + 1)
@@ -43,6 +47,30 @@ class EducationLevelComponent extends Vue {
 
   get completedCourses(): number[] {
     return this.completedSemesters.filter(n => n % 2 === 0).map(n => n / 2)
+  }
+
+  get questionSubjectIds(): Set<number> {
+    return new Set(this.questionsStore.list.map(q => Number(q.id_subject)))
+  }
+  get availableTestSubjects() {
+    return this.subjectListByAcademicGroup.filter(s => this.questionSubjectIds.has(Number(s.id)))
+  }
+  hasSemester(semester: number) { return this.availableTestSubjects.some(s => Number(s.semestr) === semester) }
+  hasCourse(course: number) { return this.availableTestSubjects.some(s => Math.ceil(Number(s.semestr) / 2) === course) }
+  get availableCompetenceGroups() {
+    const ids = new Set(this.availableTestSubjects.map(s => Number(s.id)))
+    const groups = new Set<string>()
+    for (const q of this.questionsStore.list) {
+      if (!ids.has(Number(q.id_subject))) continue
+      for (const c of q.competences || []) {
+        if (Number(c.competence_level) === this.id_level) groups.add(competenceGroupName(c.competence_name))
+      }
+    }
+    return competenceGroupIds().filter(id => groups.has(CompetenceGroup[id]))
+  }
+
+  getCompetenceGroupLabel(id: CompetenceGroup): string {
+    return CompetenceGroup[id]
   }
 
   getSubjectsByTeacher(teacher: number) {
@@ -77,7 +105,7 @@ class EducationLevelComponent extends Vue {
 
 
 
-  handleSetSubject(type: 'subject' | 'teacher' | 'mix', id: number) {
+  handleSetSubject(type: AttemptType, id: number) {
     if (type === 'mix') {
       return this.$router.push({
         name: "show-testing-mix",
@@ -121,7 +149,7 @@ class EducationLevelComponent extends Vue {
     return 'danger'
   }
 
-  getAttemptKey(type: 'subject' | 'teacher' | 'mix', id: number | string): string {
+  getAttemptKey(type: AttemptType, id: number | string): string {
     return `${type}:${id}`
   }
 
@@ -135,7 +163,7 @@ class EducationLevelComponent extends Vue {
     for (const student of this.studentData || []) {
       for (const attempt of student.studentAttempts || []) {
         const type = attempt.attempt_type
-        if (type !== 'subject' && type !== 'teacher' && type !== 'mix') continue
+        if (!isAttemptType(type)) continue
 
         if (attempt.attempt_type_id == null || String(attempt.attempt_type_id).trim() === '') continue
         const id = Number(attempt.attempt_type_id)
@@ -204,27 +232,27 @@ export default EducationLevelComponent;
               </div>
             </div>
           </div>
-          <div v-for="course in completedCourses" :key="course" class="subject-tile subject-tile-disabled">
-            <button type="button" class="subject-title" disabled :title="'Предметы курса ' + course + ' — пока недоступно'">Курс {{ course }}</button>
-            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          <div v-for="course in completedCourses" :key="course" class="subject-tile" :class="{ 'subject-tile-disabled': !hasCourse(course) }">
+            <button type="button" class="subject-title" :disabled="!hasCourse(course)" @click="handleSetSubject('course', course)">Курс {{ course }}</button>
+            <div class="subject-footer"><div class="subject-percent" :class="'percent-' + (hasCourse(course) ? getSuccessTagType(latestSubjectPercent[getAttemptKey('course', course)] ?? 0) : 'info')">{{ hasCourse(course) ? (latestSubjectPercent[getAttemptKey('course', course)] ?? 0) + '%' : '—' }}</div></div>
           </div>
         </div>
       </div>
       <div v-if="completedSemesters.length" class="general-test-row">
         <div class="general-test-label">По семестрам</div>
         <div class="subject-tiles">
-          <div v-for="semester in completedSemesters" :key="semester" class="subject-tile subject-tile-disabled">
-            <button type="button" class="subject-title" disabled :title="'Предметы семестра ' + semester + ' — пока недоступно'">Семестр {{ semester }}</button>
-            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          <div v-for="semester in completedSemesters" :key="semester" class="subject-tile" :class="{ 'subject-tile-disabled': !hasSemester(semester) }">
+            <button type="button" class="subject-title" :disabled="!hasSemester(semester)" @click="handleSetSubject('semester', semester)">Семестр {{ semester }}</button>
+            <div class="subject-footer"><div class="subject-percent" :class="'percent-' + (hasSemester(semester) ? getSuccessTagType(latestSubjectPercent[getAttemptKey('semester', semester)] ?? 0) : 'info')">{{ hasSemester(semester) ? (latestSubjectPercent[getAttemptKey('semester', semester)] ?? 0) + '%' : '—' }}</div></div>
           </div>
         </div>
       </div>
-      <div class="general-test-row">
+      <div v-if="availableCompetenceGroups.length" class="general-test-row">
         <div class="general-test-label">По группам компетенций</div>
         <div class="subject-tiles">
-          <div v-for="group in ['ПК', 'ОПК', 'ОК']" :key="group" class="subject-tile subject-tile-disabled">
-            <button type="button" class="subject-title" disabled :title="'Группа компетенций ' + group + ' — пока недоступно'">{{ group }}</button>
-            <div class="subject-footer"><div class="subject-percent percent-info">—</div></div>
+          <div v-for="group in availableCompetenceGroups" :key="group" class="subject-tile">
+            <button type="button" class="subject-title" @click="handleSetSubject('competenceGroup', group)">{{ getCompetenceGroupLabel(group) }}</button>
+            <div class="subject-footer"><div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey('competenceGroup', group)] ?? 0)">{{ (latestSubjectPercent[getAttemptKey('competenceGroup', group)] ?? 0) + '%' }}</div></div>
           </div>
         </div>
       </div>

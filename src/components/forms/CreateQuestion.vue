@@ -1,5 +1,8 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component"
+import CompetencePicker from '@/components/CompetencePicker.vue'
+import { QuestionStore } from '@/stores'
+import type { CompetenceInterface, QuestionInterface } from '@/interfaces/QuestionInterface'
 import axios from "axios"
 import { ElMessage } from "element-plus"
 import type { MessageParams } from "element-plus"
@@ -29,6 +32,7 @@ interface AnswerType3 {
 }
 
 interface Question {
+  competences?: CompetenceInterface[]
   id: number
   id_question_type: number
   content: QDataContent
@@ -63,11 +67,13 @@ const MessageComponent = {
 
 @Options({
   components: {
+    CompetencePicker,
     ElMessage: MessageComponent,
   },
   watch: {
     'question.id_subject': function (newVal) {
       this.saveToStorage('id_subject', newVal);
+      this.competenceIds = [];
     },
     'question.id_question_type': function (newVal) {
       this.saveToStorage('id_question_type', newVal);
@@ -95,6 +101,10 @@ class QuestionParserComponent extends Vue {
     ],
   };
 
+  competenceIds: number[] = []
+  competenceReady = false
+  saving = false
+  questionStore = QuestionStore()
   question: Question = {
     id: 0,
     id_question_type: this.loadFromStorage('id_question_type') || 1,
@@ -208,6 +218,8 @@ class QuestionParserComponent extends Vue {
   }
 
   saveQuestion() {
+    if (!this.competenceReady || this.saving) return
+
     if (!this.question?.content) return;
 
     let contentToSave;
@@ -253,12 +265,15 @@ class QuestionParserComponent extends Vue {
     const newQuestion = {
       ...this.question,
       content: JSON.stringify(contentToSave),
+        competence_ids: [...this.competenceIds],
     };
 
+    this.saving = true
     axios
       .post("/questions", newQuestion)
       .then((response) => {
-        console.log("Вопрос создан", response);
+        const q = response.data
+        this.questionStore.addQuestion({ ...q, content: typeof q.content === "string" ? JSON.parse(q.content) : q.content } as QuestionInterface)
         ElMessage({
           message: "Успешно создано!",
           type: "success",
@@ -273,11 +288,12 @@ class QuestionParserComponent extends Vue {
           message: "Ошибка при создании!",
           type: "error",
         } as MessageParams);
-      });
+      }).finally(() => { this.saving = false });
   }
 
   // Добавлен метод для сброса формы
   resetForm() {
+    this.competenceIds = []
     this.inputText = "";
     this.question.content.description = "";
 
@@ -602,6 +618,7 @@ export default QuestionParserComponent;
 <template>
   <div>
     <h2>Быстрый импорт вопроса</h2>
+    <CompetencePicker v-model="competenceIds" :subject-id="question.id_subject" :disabled="saving" @ready="competenceReady = $event" />
 
     <h3>Тип вопроса</h3>
     <el-radio-group v-model="question.id_question_type" @change="setQuestionType">
@@ -613,7 +630,7 @@ export default QuestionParserComponent;
     </el-radio-group>
 
     <h3>Выберите предмет</h3>
-    <el-select v-model="question.id_subject" placeholder="Выберите предмет">
+    <el-select v-model="question.id_subject" filterable :disabled="saving" placeholder="Выберите предмет">
       <el-option v-for="subject in subjects" :key="subject.id" :label="subject.name_subject" :value="subject.id" />
     </el-select>
     <br /><br />
@@ -678,7 +695,7 @@ export default QuestionParserComponent;
       <el-input v-model="question.content.correctAnswer" type="textarea" style="width: 1080px" placeholder="Введите варианты правильных ответов через строку" />
     </div>
 
-    <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+    <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady" :loading="saving">Сохранить</el-button>
   </div>
 </template>
 

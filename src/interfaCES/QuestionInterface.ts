@@ -1,3 +1,9 @@
+export interface CompetenceInterface {
+  competence_id: number
+  competence_name: string
+  competence_level: number
+}
+
 export interface Answer {
   text: string
   isCorrect: boolean
@@ -30,6 +36,7 @@ export interface QDataContentMatching {
 }
 
 export interface Question {
+  competences?: CompetenceInterface[]
   id: number
   id_question_type: number
   content: QDataContentSingleChoice | QDataContentMatching
@@ -39,26 +46,16 @@ export interface Question {
 
 
 export interface QuestionInterface {
+  competences?: CompetenceInterface[]
   id: number
   id_question_type: number
   id_subject: number
   additionalText?: string
-  content: {
-    description?: string          // Для QuestionType1
-    qDescription?: string[]       // Для других типов
-    answers?: Array<{              // Для QuestionType1
-      text: string
-      isCorrect: boolean
-    }>
-    correctAnswer?: string[]      // Для QuestionType4,5
-    answersType2?: Array<{         // Для QuestionType2
-      text: string
-      matches: string
-    }>
-  }
+  content: QuestionContent
 }
 
 export interface SubjectInterface {
+  competences?: CompetenceInterface[]
   id: number
   name_subject: string
   name_short: string
@@ -81,17 +78,21 @@ export interface GroupInterface {
   name: string
   educationMode: string
   academicGroup_year: number
+  semestr?: number
+  education_level?: number | null
 }
 
 export interface QuestionContent {
   description?: string
+  answers?: Answer[]
   qDescription?: string[]
   answersType2?: Array<{ text: string, matches: string }>
   answersType3?: Array<{ text: string, correctPosition: number }>
-  correctAnswer?: string
+  correctAnswer?: string | string[]
 }
 
 export interface QuestionData {
+  competences?: CompetenceInterface[]
   id: number
   id_question_type: number
   content: QuestionContent
@@ -120,6 +121,7 @@ export interface StudentAttemptInterface {
   date_finish: string
   success_percent: number
   attempt_type: string
+  attempt_type_id?: number
   studentAttemptQuestions: StudentAttemptQuestionInterface[]
 }
 

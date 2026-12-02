@@ -5,6 +5,7 @@ import type { MessageParams } from "element-plus"
 import { GroupsStore, SubjectsStore, TeachersStore } from "../stores"
 import { ElTable, ElTableColumn, ElMessage, ElCheckbox, ElButton } from "element-plus"
 import axios from "axios"
+import { CompetenceGroup, competenceGroupIds, isCompetenceGroup, competenceGroupName, isAttemptType } from "@/interfaces/AttemptType"
 
 import type { StudentInterface, GroupInterface } from '../interfaces/QuestionInterface'
 
@@ -113,7 +114,7 @@ interface TableRow {
 }
 const attemptKey = (attempt: Attempt): string | null => {
   const type = attempt.attempt_type
-  if (!['mix', 'subject', 'teacher', 'competence', 'competenceGroup'].includes(type)) return null
+  if (!isAttemptType(type)) return null
   const raw = attempt.attempt_type_id
   if (raw == null || String(raw).trim() === '') return null
   const id = Number(raw)
@@ -146,15 +147,19 @@ const completedSemesters = computed(() => {
 })
 const generalColumns = computed<TestColumn[]>(() => [
   { key: 'mix:0', name: 'Все предметы' },
-  ...completedSemesters.value.filter(n => n % 2 === 0).map(n => ({ key: `course:${n / 2}`, name: `Курс ${n / 2}`, disabled: true })),
+  ...[...new Set([...completedSemesters.value.filter(n => n % 2 === 0).map(n => n / 2), ...idsOf('course')])].sort((a,b) => a-b).map(n => ({ key: `course:${n}`, name: `Курс ${n}` })),
 ])
-const semesterColumns = computed<TestColumn[]>(() => completedSemesters.value.map(n => ({ key: `semester:${n}`, name: `Семестр ${n}`, disabled: true })))
-// ID групп ПК/ОПК/ОК ещё не определены: не связываем их с произвольными числами.
-const competenceGroupColumns = computed<TestColumn[]>(() => [
-  ...['ПК', 'ОПК', 'ОК'].map(name => ({ key: `pending:${name}`, name, disabled: true })),
-  ...idsOf('competenceGroup').map(id => ({ key: `competenceGroup:${id}`, name: `Группа ${id}` })),
-])
-const competenceColumns = computed<TestColumn[]>(() => idsOf('competence').map(id => ({ key: `competence:${id}`, name: `Комп. ${id}`, title: `Компетенция ID ${id}` })))
+const semesterColumns = computed<TestColumn[]>(() => [...new Set([...completedSemesters.value, ...idsOf('semester')])].sort((a,b) => a-b).map(n => ({ key: `semester:${n}`, name: `Семестр ${n}` })))
+const groupCompetences = computed(() => subjectStore.list
+  .filter(s => Number(s.enabled) === 1 && Number(s.education_level) === Number(selectedGroup.value?.education_level) && Number(s.semestr) > 0 && Number(s.semestr) < Number(selectedGroup.value?.semestr))
+  .flatMap(s => s.competences || []).filter(c => Number(c.competence_level) === Number(selectedGroup.value?.education_level)))
+const competenceGroupColumns = computed<TestColumn[]>(() => {
+  const names = new Set(groupCompetences.value.map(c => competenceGroupName(c.competence_name)))
+  const observed = idsOf('competenceGroup')
+  return [...competenceGroupIds().filter(id => names.has(CompetenceGroup[id]) || observed.includes(id)).map(id => ({ key: `competenceGroup:${id}`, name: CompetenceGroup[id] })),
+    ...observed.filter(id => !isCompetenceGroup(id)).map(id => ({ key: `competenceGroup:${id}`, name: `Группа ${id}` }))]
+})
+const competenceColumns = computed<TestColumn[]>(() => idsOf('competence').map(id => ({ key: `competence:${id}`, name: groupCompetences.value.find(c => Number(c.competence_id) === id)?.competence_name || `Комп. ${id}`, title: `Компетенция ID ${id}` })))
 const usingSubjectsListGroupedByTeacher = computed(() => {
   const groups = new Map<number | null, { key: string; name: string; columns: TestColumn[] }>()
   const ensure = (id: number | null) => {

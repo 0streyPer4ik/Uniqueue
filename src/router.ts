@@ -62,7 +62,7 @@ const router = createRouter({
       meta: { title: "АКИТ тестирование", requiresAuth: false },
     },
     {
-      path: "/analytic/group/:id",
+      path: "/analytic/group/:id?",
       name: "analytic-group",
       component: AnalyticGroupView,
       meta: { title: "АКИТ аналитика группы", requiresAuth: false },

@@ -1,5 +1,8 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component";
+import CompetencePicker from '@/components/CompetencePicker.vue'
+import { QuestionStore } from '@/stores'
+import type { CompetenceInterface, QuestionInterface } from '@/interfaces/QuestionInterface'
 import axios from "axios";
 import type { AxiosResponse } from "axios";
 import { ElMessage } from "element-plus";
@@ -31,6 +34,7 @@ interface AnswerType3 {
 }
 
 interface Question {
+  competences?: CompetenceInterface[]
   id: number;
   id_question_type: number;
   content: QDataContent | string;
@@ -38,13 +42,27 @@ interface Question {
 }
 
 @Options({
+  watch: { "$route.params.id": function () { this.loadQuestion() } },
   components: {
+    CompetencePicker,
     ArrowUp,
     ArrowDown,
   },
 })
 class QuestionType1Component extends Vue {
   id: number = 0;
+  loadingQuestion = false;
+  loadSerial = 0;
+  get questionOptions() {
+    return this.questionStore.list.map(q => ({ id: Number(q.id), label: `${q.id} — ${q.content.description || q.content.qDescription?.join(' ') || 'Без описания'}` }))
+  }
+  selectQuestion(id: number) {
+    if (id > 0 && id !== this.id) this.$router.push({ name: 'edit', params: { id: String(id) } })
+  }
+  competenceIds: number[] = []
+  competenceReady = false
+  saving = false
+  questionStore = QuestionStore()
   question: Question = {
     id: 0,
     id_question_type: 1,
@@ -65,21 +83,24 @@ class QuestionType1Component extends Vue {
     id_subject: 0,
   };
 
-  mounted() {
-    const idParam = this.$route.params.id;
-    if (idParam && !Array.isArray(idParam) && parseInt(idParam) > 0) {
-      this.id = parseInt(idParam);
-
-      axios
-        .get<Question>("/questions/" + this.id)
-        .then((response: AxiosResponse<Question>) => {
-          this.question = response.data;
-          this.transformQuestionContent();
-        })
-        .catch((error) => {
-          console.error("Ошибка при получении вопроса:", error);
-        });
-    }
+  mounted() { this.loadQuestion() }
+  async loadQuestion() {
+    const serial = ++this.loadSerial
+    const id = Number(this.$route.params.id)
+    this.id = Number.isSafeInteger(id) && id > 0 ? id : 0
+    this.loadingQuestion = true
+    this.competenceIds = []
+    try {
+      if (!this.id) return
+      const response: AxiosResponse<Question> = await axios.get('/questions/' + this.id)
+      if (serial !== this.loadSerial) return
+      this.question = response.data
+      if (!Array.isArray(this.question.competences)) throw new Error('Backend did not return competences')
+      this.competenceIds = this.question.competences.map(c => Number(c.competence_id))
+      this.transformQuestionContent()
+    } catch (error) {
+      if (serial === this.loadSerial) { this.question.id = 0; ElMessage.error('Не удалось загрузить вопрос и компетенции'); console.error(error) }
+    } finally { if (serial === this.loadSerial) this.loadingQuestion = false }
   }
 
   transformQuestionContent() {
@@ -267,6 +288,8 @@ class QuestionType1Component extends Vue {
   }
 
   saveQuestion() {
+    if (!this.competenceReady || this.saving || this.loadingQuestion || !this.id || this.question.id !== this.id) return
+
     if (this.question) {
       let contentToSave;
 
@@ -313,12 +336,15 @@ class QuestionType1Component extends Vue {
       const updatedQuestion = {
         ...this.question,
         content: JSON.stringify(contentToSave),
+        competence_ids: [...this.competenceIds],
       };
 
+      this.saving = true
       axios
         .put("/questions/" + this.id, updatedQuestion)
         .then((response) => {
-          console.log("Вопросы сохранены", response);
+          const q = response.data
+          this.questionStore.addQuestion({ ...q, content: typeof q.content === "string" ? JSON.parse(q.content) : q.content } as QuestionInterface)
           ElMessage({
             message: "Успешно сохранено!",
             type: "success",
@@ -330,7 +356,7 @@ class QuestionType1Component extends Vue {
             message: "Ошибка при сохранении!",
             type: "error",
           });
-        });
+        }).finally(() => { this.saving = false });
     }
   }
 }
@@ -340,6 +366,10 @@ export default QuestionType1Component;
 <template>
   <div>
     <h2>Редактировать вопрос № {{ id }}</h2>
+    <el-select :model-value="id" filterable :disabled="saving" @change="selectQuestion" placeholder="Найти вопрос по номеру или тексту" style="width: min(100%, 900px)">
+      <el-option v-for="q in questionOptions" :key="q.id" :value="q.id" :label="q.label" />
+    </el-select>
+    <CompetencePicker v-model="competenceIds" :subject-id="question.id_subject" :disabled="loadingQuestion || saving" @ready="competenceReady = $event" />
     <h3>Тип {{ question.id_question_type }}</h3>
     <br />
 
@@ -359,7 +389,7 @@ export default QuestionType1Component;
 
       <el-button @click="addAnswer">Добавить ответ</el-button>
       <el-button @click="resetCorrectAnswers">Сбросить правильные ответы</el-button>
-      <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+      <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady || loadingQuestion || question.id !== id" :loading="saving">Сохранить</el-button>
     </div>
 
     <div v-else-if="question.id_question_type === 2 && typeof question.content !== 'string'">
@@ -392,7 +422,7 @@ export default QuestionType1Component;
         </div>
       </div>
       <el-button @click="addAnswerType2" type="">Добавить ответ</el-button>
-      <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+      <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady || loadingQuestion || question.id !== id" :loading="saving">Сохранить</el-button>
     </div>
 
     <div v-else-if="question.id_question_type === 3 && typeof question.content !== 'string'" class="question-type-3-editor">
@@ -407,7 +437,7 @@ export default QuestionType1Component;
         </div>
       </div>
       <el-button @click="addAnswerType3" class="add-answer-button">Добавить ответ</el-button>
-      <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+      <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady || loadingQuestion || question.id !== id" :loading="saving">Сохранить</el-button>
     </div>
 
     <div v-else-if="question.id_question_type === 4 && typeof question.content !== 'string'" class="question-type-4-editor">
@@ -415,7 +445,7 @@ export default QuestionType1Component;
 
       <el-input v-model="question.content.correctAnswer" placeholder="Правильный ответ" class="correct-answer-input" />
 
-      <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+      <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady || loadingQuestion || question.id !== id" :loading="saving">Сохранить</el-button>
     </div>
 
     <div v-else-if="question.id_question_type === 5 && typeof question.content !== 'string'" class="question-type-5-editor">
@@ -437,7 +467,7 @@ export default QuestionType1Component;
       </div>
 
       <el-button @click="addCorrectAnswer" class="add-correct-answer-button">Добавить ответ</el-button>
-      <el-button type="primary" @click="saveQuestion">Сохранить</el-button>
+      <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady || loadingQuestion || question.id !== id" :loading="saving">Сохранить</el-button>
     </div>
   </div>
 </template>

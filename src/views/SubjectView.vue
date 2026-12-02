@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import axios from 'axios'
 import { QuestionStore, SubjectsStore, ProfileStore, TeachersStore } from '../stores'
 import TestingComponent from '../components/Testing.vue'
 import type { QuestionInterface } from '@/interfaces/QuestionInterface'
-import { isAttemptType, validAttemptId } from '@/interfaces/AttemptType'
+import { isAttemptType, validAttemptId, CompetenceGroup, isCompetenceGroup, competenceGroupName } from '@/interfaces/AttemptType'
 import type { AttemptType } from '@/interfaces/AttemptType'
 
 const route = useRoute()
@@ -30,37 +29,8 @@ const scopeLevel = computed(() => {
   return value === '1' || value === '2' ? Number(value) : NaN
 })
 const scopeValid = computed(() => scopeLevel.value === null || Number.isFinite(scopeLevel.value))
-const competenceIds = ref<Set<number> | null>(null)
-const loadError = ref('')
-const loading = ref(false)
 const sessionKey = computed(() => JSON.stringify([attemptType.value, attemptId.value, scopeLevel.value]))
-
-// Contract for the backend: array of question IDs linked to the requested competence.
-// Never fall back to all questions if this request fails.
-watch(sessionKey, async (_, __, onCleanup) => {
-  let cancelled = false
-  const controller = new AbortController()
-  onCleanup(() => { cancelled = true; controller.abort() })
-  competenceIds.value = null
-  loadError.value = ''
-  loading.value = false
-  if (!valid.value || !scopeValid.value || attemptType.value !== 'competence') return
-  loading.value = true
-  try {
-    const { data } = await axios.get<unknown>(`/competences/${attemptId.value}/question-ids`, { signal: controller.signal })
-    if (!Array.isArray(data) || !data.every(id => typeof id === 'number' && Number.isSafeInteger(id) && id > 0)) {
-      throw new Error('Invalid question ID list')
-    }
-    if (!cancelled) competenceIds.value = new Set<number>(data)
-  } catch (error) {
-    if (!cancelled) {
-      console.error('Ошибка загрузки вопросов компетенции:', error)
-      loadError.value = 'Не удалось загрузить вопросы компетенции.'
-    }
-  } finally {
-    if (!cancelled) loading.value = false
-  }
-}, { immediate: true, flush: 'sync' })
+const selectedGroup = computed(() => isCompetenceGroup(attemptId.value) ? CompetenceGroup[attemptId.value] : undefined)
 
 const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   if (Number(subject.enabled) !== 1) return false
@@ -73,7 +43,10 @@ const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   switch (attemptType.value) {
     case 'subject': return Number(subject.id) === attemptId.value
     case 'teacher': return Number(subject.teacher) === attemptId.value
+    case 'semester': return semester === attemptId.value
+    case 'course': return 2 * attemptId.value < currentSemester && Math.ceil(semester / 2) === attemptId.value
     case 'mix':
+    case 'competenceGroup':
     case 'competence': return true
     default: return false
   }
@@ -86,12 +59,18 @@ function shuffle<T>(arr: T[]): T[] {
   return arr
 }
 const candidates = computed(() => {
-  if (!valid.value || !scopeValid.value || loading.value || loadError.value) return []
-  const allowed = new Set(eligibleSubjects.value.map(s => Number(s.id)))
-  return questionsStore.list.filter(q => allowed.has(Number(q.id_subject)) &&
-    (attemptType.value !== 'competence' || competenceIds.value?.has(Number(q.id))))
+  if (!valid.value || !scopeValid.value) return []
+  const allowed = new Map(eligibleSubjects.value.map(s => [Number(s.id), Number(s.education_level)]))
+  return questionsStore.list.filter(q => {
+    if (!allowed.has(Number(q.id_subject))) return false
+    const level = allowed.get(Number(q.id_subject))
+    const codes = (q.competences || []).filter(c => Number(c.competence_level) === level)
+    if (attemptType.value === 'competence') return codes.some(c => Number(c.competence_id) === attemptId.value)
+    if (attemptType.value === 'competenceGroup') return !!selectedGroup.value && codes.some(c => competenceGroupName(c.competence_name) === selectedGroup.value)
+    return true
+  })
 })
-// An edge represents an integer quota above the mandatory minimum.
+// An edge represents an integer quota.
 // Its marginal cost is the increase in the squared number of selected questions.
 // Reverse residual edges allow previously assigned quotas to be rebalanced.
 type QuotaEdge = {
@@ -114,8 +93,8 @@ type QuestionPool = {
 }
 
 function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
-  // Preserve the full question list for individual subjects and competences.
-  if (attemptType.value === 'subject' || attemptType.value === 'competence') return [...selected]
+  // Preserve the full question list only for individual subjects.
+  if (attemptType.value === 'subject') return [...selected]
   if (!selected.length) return []
 
   // Group by subject and question type, never by the original order in the store.
@@ -138,12 +117,9 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
   const subjectIds = shuffle([...new Set(pools.map(p => p.subjectId))])
   const typeIds = shuffle([...new Set(pools.map(p => p.typeId))])
   const totalAvailable = seen.size
-  // Keep the previous average test size unless it cannot cover all nonempty
-  // subject/type combinations. At least one question from each is mandatory.
-  const targetTotal = Math.min(totalAvailable, Math.max(
-    Math.round(totalAvailable / subjectIds.length), pools.length
-  ))
-  const extraTotal = targetTotal - pools.length
+  // Hard limit for every mixed test. No mandatory quota: there may be >20 pools.
+  const targetTotal = Math.min(totalAvailable, 20)
+  const extraTotal = targetTotal
 
   if (extraTotal > 0) {
     // Min-cost integer flow: source -> subjects -> question types -> sink.
@@ -168,17 +144,17 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
 
     for (const id of subjectIds) {
       const available = pools.filter(p => p.subjectId === id)
-      addEdge(source, subjectNodes.get(id)!, available.length,
-        available.reduce((sum, p) => sum + p.questions.length - 1, 0), primaryWeight)
+      addEdge(source, subjectNodes.get(id)!, 0,
+        available.reduce((sum, p) => sum + p.questions.length, 0), primaryWeight)
     }
     for (const pool of pools) {
       pool.quota = addEdge(subjectNodes.get(pool.subjectId)!, typeNodes.get(pool.typeId)!,
-        1, pool.questions.length - 1, 1)
+        0, pool.questions.length, 1)
     }
     for (const id of typeIds) {
       const available = pools.filter(p => p.typeId === id)
-      addEdge(typeNodes.get(id)!, sink, available.length,
-        available.reduce((sum, p) => sum + p.questions.length - 1, 0), primaryWeight)
+      addEdge(typeNodes.get(id)!, sink, 0,
+        available.reduce((sum, p) => sum + p.questions.length, 0), primaryWeight)
     }
 
     // Successive shortest augmenting paths on the residual graph. Negative
@@ -200,7 +176,11 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
           const { edge, direction, to } = link
           if (to === source || (direction === 1 ? edge.extra >= edge.capacity : edge.extra <= 0)) continue
           const current = edge.base + edge.extra
+          // Strong reward for covering a new subject/type before improving counts.
+          const firstReward = edge.weight === primaryWeight ? primaryWeight * (2 * targetTotal * targetTotal + 1) : 0
           const cost = direction * edge.weight * (2 * current + direction)
+            - (direction === 1 && current === 0 ? firstReward : 0)
+            + (direction === -1 && current === 1 ? firstReward : 0)
           const next = distance[node]! + cost
           if (next >= distance[to]!) continue
           distance[to] = next
@@ -212,7 +192,7 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
         }
       }
       // The target is bounded by the bank size, so a path must exist.
-      // Keep all mandatory pools even if unexpected data prevents an extra allocation.
+      // A missing path would indicate inconsistent input capacities.
       if (!previous[sink]) break
       for (let node = sink; node !== source;) {
         const link = previous[node]!
@@ -226,7 +206,7 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
   // are new arrays, so neither the store nor its question order is modified.
   const result: QuestionInterface[] = []
   for (const pool of pools) {
-    const quota = 1 + (pool.quota?.extra ?? 0)
+    const quota = pool.quota?.extra ?? 0
     shuffle(pool.questions)
     result.push(...pool.questions.slice(0, quota))
   }
@@ -237,7 +217,7 @@ function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
 const sessionQuestions = ref<QuestionInterface[]>([])
 watch(sessionKey, () => { sessionQuestions.value = [] }, { flush: 'sync' })
 watch([candidates, sessionKey], ([list]) => {
-  if (!sessionQuestions.value.length && list.length) sessionQuestions.value = selectQuestions(list)
+  if (!sessionQuestions.value.length && list.length) sessionQuestions.value = selectQuestions(list).map(q => JSON.parse(JSON.stringify(q)) as QuestionInterface)
 }, { immediate: true })
 const subjectIds = computed(() => [...new Set(sessionQuestions.value.map(q => Number(q.id_subject)))])
 const title = computed(() => {
@@ -249,8 +229,13 @@ const title = computed(() => {
       return `Тестирование по предметам преподавателя${name ? ': ' + name : ''}`
     }
     case 'subject': return 'Тестирование по предмету'
-    case 'competenceGroup': return `Тестирование по группе компетенций №${attemptId.value}`
-    case 'competence': return `Тестирование по компетенции №${attemptId.value}`
+    case 'course': return `Тестирование по предметам курса ${attemptId.value}`
+    case 'semester': return `Тестирование по предметам семестра ${attemptId.value}`
+    case 'competenceGroup': return `Тестирование по группе компетенций ${selectedGroup.value ?? attemptId.value}`
+    case 'competence': {
+      const code = sessionQuestions.value.flatMap(q => q.competences || []).find(c => Number(c.competence_id) === attemptId.value)?.competence_name
+      return `Тестирование по компетенции ${code || '№' + attemptId.value}`
+    }
     default: return ''
   }
 })
@@ -259,9 +244,6 @@ const title = computed(() => {
 <template>
   <div class="container">
     <p v-if="!valid || !scopeValid">Некорректный тип тестирования или идентификатор.</p>
-    <p v-else-if="attemptType === 'competenceGroup'">Тестирование по группе компетенций пока не доступно.</p>
-    <p v-else-if="loading">Загрузка вопросов компетенции…</p>
-    <p v-else-if="loadError">{{ loadError }}</p>
     <TestingComponent v-else-if="attemptType && sessionQuestions.length" :key="sessionKey"
       :attempt_type="attemptType" :attempt_type_id="attemptId" :test_title="title"
       :id_subjects="subjectIds" :questions="sessionQuestions" />

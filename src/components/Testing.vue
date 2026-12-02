@@ -1,5 +1,5 @@
 <script lang="ts">
-import { validAttemptId, isAttemptType } from "@/interfaces/AttemptType"
+import { validAttemptId, isAttemptType, CompetenceGroup } from "@/interfaces/AttemptType"
 import type { AttemptType } from "@/interfaces/AttemptType"
 import { Options, Vue } from "vue-class-component"
 import QuestionComponent from "../components/Question.vue"
@@ -29,6 +29,7 @@ import { ProfileStore, SubjectsStore } from "@/stores";
 
 
   watch: {
+    showCompetences: function (value: boolean) { try { localStorage.setItem("akit.showCompetences", String(value)) } catch {} },
     'questions': function (newQuestions: QuestionData[]) {
       if (newQuestions && newQuestions.length > 0) {
         this.startTimer()
@@ -46,6 +47,7 @@ class TestingComponent extends Vue {
   showResults = false
   showQuestionDescriptionOnSide = false
   showFullSubjectNames = false
+  showCompetences = true
 
   subjectsStore = SubjectsStore()
 
@@ -72,7 +74,7 @@ class TestingComponent extends Vue {
 
   showFinalResults() {
     if (this.showResults || !this.questions.length || !isAttemptType(this.attempt_type) ||
-      !validAttemptId(this.attempt_type, this.attempt_type_id) || this.attempt_type === "competenceGroup") return
+      !validAttemptId(this.attempt_type, this.attempt_type_id)) return
     this.stopTimer()
     this.showResults = true
 
@@ -201,8 +203,10 @@ class TestingComponent extends Vue {
     switch (this.attempt_type) {
       case 'mix': return 'Тестирование по всем предметам'
       case 'teacher': return 'Тестирование по предметам преподавателя'
+      case 'course': return `Тестирование по предметам курса ${this.attempt_type_id}`
+      case 'semester': return `Тестирование по предметам семестра ${this.attempt_type_id}`
       case 'competence': return `Тестирование по компетенции №${this.attempt_type_id}`
-      case 'competenceGroup': return `Тестирование по группе компетенций №${this.attempt_type_id}`
+      case 'competenceGroup': return `Тестирование по группе компетенций ${CompetenceGroup[this.attempt_type_id] ?? this.attempt_type_id}`
       default: return 'Тестирование по предмету'
     }
   }
@@ -254,6 +258,7 @@ class TestingComponent extends Vue {
 
 
   mounted(): void {
+    try { this.showCompetences = localStorage.getItem("akit.showCompetences") !== "false" } catch {}
     if (this.questions.length) this.startTimer()
   }
 
@@ -287,7 +292,12 @@ export default TestingComponent;
           <h2 v-for="subject in subjectsNames" :key="subject.id" style="border-bottom: 1px solid gray;">{{ subject.name_subject }}</h2>
         </template>
       </div>
-      <QuestionComponent v-for="(qData, index) in questions" :key="qData.id" :qData="qData" :index="index" :showResults="showResults" @answer-submitted="handleAnswerSubmitted" :id="`question-${index}`"></QuestionComponent>
+      <div v-for="(qData, index) in questions" :key="qData.id" :id="`question-${index}`">
+        <div v-if="showCompetences && qData.competences?.length" class="question-competences">
+          <el-tag v-for="c in qData.competences" :key="c.competence_id" effect="plain" size="small">{{ c.competence_name }}</el-tag>
+        </div>
+        <QuestionComponent :qData="qData" :index="index" :showResults="showResults" @answer-submitted="handleAnswerSubmitted"></QuestionComponent>
+      </div>
 
       <div class="results-section" v-if="showResults">
         <h2>
@@ -327,6 +337,11 @@ export default TestingComponent;
     </main>
 
     <aside class="questions-sidebar">
+      <div class="sidebar-test-info">
+        <strong>{{ testingTitle }}</strong>
+        <div class="sidebar-test-tags"><el-tag v-for="subject in subjectsNames" :key="subject.id" size="small" effect="plain" :title="subject.name_subject">{{ subject.name_short || subject.name_subject }}</el-tag></div>
+        <div class="sidebar-competence-switch">Компетенции <el-switch v-model="showCompetences" size="small" aria-label="Показывать компетенции" /></div>
+      </div>
       <div class="timer-container">
         <div class="timer-display">
           <span class="timer-value">{{ formattedTime }}</span>
@@ -337,7 +352,7 @@ export default TestingComponent;
         </div>
       </div>
 
-      <h3>Вопросы <el-switch v-model="showQuestionDescriptionOnSide" width="180" inline-prompt active-text="поазывать описание" inactive-text="скрывать описание" /></h3>
+      <h3>Вопросы <el-switch v-model="showQuestionDescriptionOnSide" width="180" inline-prompt active-text="показывать описание" inactive-text="скрывать описание" /></h3>
       <div class="questions-sidebar-scroll">
         <div v-for="(qData, index) in questions" :key="`sidebar-${qData.id}`" class="sidebar-question" :class="getQuestionStatus(index)" @click="scrollToQuestion(index)" :title="getQuestionStatusText(index)">
           <span class="question-number">Вопрос {{ index + 1 }}
@@ -376,6 +391,10 @@ export default TestingComponent;
 </template>
 
 <style scoped>
+.question-competences, .sidebar-test-tags { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
+.sidebar-test-info { font-size:12px; line-height:1.35; margin-bottom:6px; }
+.sidebar-competence-switch { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+
 .test-subject-list { margin-top: 8px; }
 .test-short-names { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
 .test-short-names span { padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.9em; }
