@@ -242,7 +242,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <div class="container">
+  <div class="testing-page">
     <p v-if="!valid || !scopeValid">Некорректный тип тестирования или идентификатор.</p>
     <TestingComponent v-else-if="attemptType && sessionQuestions.length" :key="sessionKey"
       :attempt_type="attemptType" :attempt_type_id="attemptId" :test_title="title"
@@ -251,6 +251,5 @@ const title = computed(() => {
   </div>
 </template>
 <style scoped>
-.container { display: flex; gap: 20px; max-width: 1200px; margin: 0 auto; padding: 20px; }
-@media (min-width: 360px) and (max-width: 768px) { .container { flex-direction: column; } }
+.testing-page { width: 100%; min-width: 0; }
 </style>

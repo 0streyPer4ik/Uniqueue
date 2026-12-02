@@ -424,6 +424,7 @@ export default QuestionType2Component
 
 .definition-item {
   flex: 1;
+  min-width: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -444,6 +445,7 @@ export default QuestionType2Component
 
 .term-item {
   flex: 1;
+  min-width: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -468,11 +470,13 @@ export default QuestionType2Component
   align-items: center;
   width: 100%;
   gap: 15px;
+  min-width: 0;
   flex: 1;
 }
 
 .item-text {
   flex: 1;
+  min-width: 0;
   font-size: 1rem;
   line-height: 1.5;
   word-break: break-word;
@@ -482,14 +486,16 @@ export default QuestionType2Component
 }
 
 .term-buttons {
-  position: absolute;
-  right: -55px;
-  top: 50%;
-  transform: translateY(-50%);
+  position: static;
+  flex: 0 0 auto;
+  margin-left: 8px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  z-index: 5;
+  z-index: 1;
+}
+
+.term-buttons :deep(.el-button + .el-button) { margin-left: 0;
 }
 
 .move-button {
@@ -526,7 +532,7 @@ export default QuestionType2Component
 
 @media (max-width: 1200px) {
   .matching-container {
-    gap: 50px;
+    gap: 16px;
   }
 
   .term-buttons {
@@ -536,7 +542,7 @@ export default QuestionType2Component
 
 @media (max-width: 992px) {
   .matching-container {
-    gap: 40px;
+    gap: 12px;
   }
 
   .term-buttons {
@@ -571,8 +577,7 @@ export default QuestionType2Component
   }
 
   .term-buttons {
-    position: absolute;
-    right: -40px;
+    position: static;
     gap: 8px;
   }
 
@@ -587,7 +592,7 @@ export default QuestionType2Component
 
   .definitions-column,
   .terms-column {
-    min-width: calc(50% - 8px);
+    min-width: 0;
   }
 }
 

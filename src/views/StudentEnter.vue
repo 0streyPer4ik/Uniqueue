@@ -71,18 +71,15 @@ export default StudentEnter;
 
 <style scoped>
 .enter-over {
-  position: fixed;
-  left: 0px;
-  top: 0px;
-  bottom: 0px;
-  right: 0px;
+  width: 100%;
+  min-width: 0;
 }
 
 .enter-container {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 100vh;
+  min-height: calc(100vh - 110px);
 }
 
 .enter-card {

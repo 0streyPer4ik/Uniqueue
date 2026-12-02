@@ -41,6 +41,9 @@ div.el-alert.el-alert--info.is-light.arrow {
 // ГЛАВНЫЙ СТИЛЬ //
 .question {
   margin-top: 10px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 
   // РАЗМЕРЫ ЗАГОЛОВКА И ОПИСАНИЯ ВОПРОСА //
   .text {
@@ -84,7 +87,8 @@ div.el-alert.el-alert--info.is-light.arrow {
 // ЭКРАН 1024 //
 @media (min-width: 1024px) {
   .question {
-    width: 1024px;
+    width: 100%;
+    min-width: 0;
   }
 
   span.el-radio-button__inner {
@@ -113,7 +117,7 @@ div.el-alert.el-alert--info.is-light.arrow {
   }
 
   .question1 {
-    max-width: 300px;
+    max-width: 100%;
   }
 }
 
@@ -125,7 +129,7 @@ div.el-alert.el-alert--info.is-light.arrow {
   }
 
   .text_question {
-    white-space: nowrap;
+    white-space: normal;
     font-size: 1em !important;
   }
 
@@ -175,7 +179,7 @@ div.el-alert.el-alert--info.is-light.arrow {
 // ЭКРАН 365 //
 @media (max-width: 365px) {
   span.el-alert__title {
-    white-space: nowrap;
+    white-space: normal;
     font-size: 0.9em;
   }
 
@@ -184,7 +188,7 @@ div.el-alert.el-alert--info.is-light.arrow {
   }
 
   .question3_text {
-    white-space: nowrap;
+    white-space: normal;
     font-size: 0.85em !important;
     margin-left: 10px;
   }

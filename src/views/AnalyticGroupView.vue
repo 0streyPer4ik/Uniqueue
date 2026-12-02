@@ -146,10 +146,10 @@ const completedSemesters = computed(() => {
   return Array.from({ length: Math.min(current - 1, level === 2 ? 4 : 8) }, (_, i) => i + 1)
 })
 const generalColumns = computed<TestColumn[]>(() => [
-  { key: 'mix:0', name: 'Все предметы' },
-  ...[...new Set([...completedSemesters.value.filter(n => n % 2 === 0).map(n => n / 2), ...idsOf('course')])].sort((a,b) => a-b).map(n => ({ key: `course:${n}`, name: `Курс ${n}` })),
+  { key: 'mix:0', name: 'Все', title: 'Все предметы' },
+  ...[...new Set([...completedSemesters.value.filter(n => n % 2 === 0).map(n => n / 2), ...idsOf('course')])].sort((a,b) => a-b).map(n => ({ key: `course:${n}`, name: String(n), title: `Курс ${n}` })),
 ])
-const semesterColumns = computed<TestColumn[]>(() => [...new Set([...completedSemesters.value, ...idsOf('semester')])].sort((a,b) => a-b).map(n => ({ key: `semester:${n}`, name: `Семестр ${n}` })))
+const semesterColumns = computed<TestColumn[]>(() => [...new Set([...completedSemesters.value, ...idsOf('semester')])].sort((a,b) => a-b).map(n => ({ key: `semester:${n}`, name: String(n), title: `Семестр ${n}` })))
 const groupCompetences = computed(() => subjectStore.list
   .filter(s => Number(s.enabled) === 1 && Number(s.education_level) === Number(selectedGroup.value?.education_level) && Number(s.semestr) > 0 && Number(s.semestr) < Number(selectedGroup.value?.semestr))
   .flatMap(s => s.competences || []).filter(c => Number(c.competence_level) === Number(selectedGroup.value?.education_level)))
@@ -475,7 +475,7 @@ watch(() => route.params.id, restoreRouteGroup)
 
       <el-table-column v-for="group in columnGroups" :key="group.key" :label="group.name" align="left">
         <el-table-column v-for="test in group.columns" :key="test.key" :label="test.name" :column-key="test.key"
-          align="center" :width="test.key === 'mix:0' ? 120 : 85" show-overflow-tooltip>
+          align="center" :width="60" class-name="result-column" label-class-name="result-column" show-overflow-tooltip>
           <template #header>
             <span :title="test.title || (test.disabled ? 'Пока недоступно' : test.name)">{{ test.name }}</span>
           </template>
@@ -573,6 +573,16 @@ td.warning {
 td.danger {
   background-color: var(--el-color-danger-light-9) !important;
   color: var(--el-color-danger) !important;
+}
+
+.student-summary .result-column .cell {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.student-summary td.result-column.attempts-labels .cell .el-tag {
+  margin: 3px 1px;
+  padding: 0 3px;
 }
 
 .student-summary th .cell {

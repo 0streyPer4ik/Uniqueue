@@ -61,14 +61,20 @@ const logout = () => {
 
 <style scoped>
 #menu-btns {
-  position: fixed;
-  top: 20px;
-  right: 20px;
-  z-index: 1000;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  gap: 4px 0;
   font-size: 14px;
+}
+#menu-btns :deep(.el-button) {
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -175,7 +175,7 @@ export default QuestionType3Component
       <QuestionContent :text="qData.content.description" />
     </div>
     <el-row v-if="shuffledAnswers.length > 0">
-      <el-col :lg="24">
+      <el-col :span="24">
         <div class="answers-container">
           <div class="answer-item" v-for="(answer, index) in shuffledAnswers" :key="index" :class="{
             'move-up': movingItems.some(item => item.index === index && item.direction === -1),
@@ -236,19 +236,23 @@ export default QuestionType3Component
 }
 
 .alert-content {
-  flex-grow: 1;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   height: 100%;
 }
 
 .answer-buttons {
-  position: absolute;
-  right: -58px;
+  position: static;
+  flex: 0 0 auto;
+  margin-left: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+
+.answer-buttons :deep(.el-button + .el-button) { margin-left: 0; }
 
 .el-button_class {
   width: 30px !important;

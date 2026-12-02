@@ -3,8 +3,13 @@
 #app {
   /* max-width: 1280px; */
   width: 100%;
-  margin-top: 2rem;
-  padding: 2rem;
+  min-width: 0;
+  margin: 0;
+  padding: 12px clamp(12px, 2.5vw, 32px) 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
   font-weight: normal;
 }
 
@@ -22,14 +27,28 @@ a,
   }
 }
 
+/* The starter Vue two-column layout belongs only to the home page. */
+#app > * { min-width: 0; }
+#app > #menu-btns { grid-row: 1; grid-column: 1 / -1; }
 @media (min-width: 1024px) {
-  body {
-    display: flex;
+  #app:has(> .educationTypeSelect) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  #app {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    padding: 0 2rem;
+/* Testing only: the profile row, gaps and padding count toward viewport height. */
+@media (min-width: 901px) and (min-height: 600px) {
+  #app:has(> .testing-page > .testing-layout) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    box-sizing: border-box;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  #app:has(> .testing-page > .testing-layout) > .testing-page {
+    grid-row: 2;
+    min-height: 0;
+    overflow: hidden;
   }
 }

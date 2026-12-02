@@ -291,6 +291,8 @@ export default EducationLevelComponent;
 
 <style scoped>
 .education-level-page {
+  width: 100%;
+  min-width: 0;
   padding-top: 8px;
   padding-bottom: 8px;
 }

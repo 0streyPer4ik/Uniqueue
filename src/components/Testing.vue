@@ -272,31 +272,33 @@ export default TestingComponent;
 </script>
 
 <template>
-  <div class="container">
+  <div class="testing-layout">
     <main class="questions-main">
-      <div style="padding-bottom: 4em;">
+      <div class="test-heading">
         <h1>{{ testingTitle }}</h1>
-        <div v-if="subjectsNames.length > 5" class="test-subject-list">
-          <span>Дисциплины ({{ subjectsNames.length }}): </span>
-          <el-button link type="primary" :aria-expanded="showFullSubjectNames"
-            @click="showFullSubjectNames = !showFullSubjectNames">
-            {{ showFullSubjectNames ? 'Показать короткие названия' : 'Показать полные названия' }}
-          </el-button>
-          <div v-if="!showFullSubjectNames" class="test-short-names">
-            <span v-for="subject in subjectsNames" :key="subject.id" :title="subject.name_subject">
+        <div v-if="subjectsNames.length" class="test-subject-list">
+          <div class="test-subject-toolbar">
+            <span class="subject-count">Дисциплины · {{ subjectsNames.length }}</span>
+            <el-button v-if="subjectsNames.length > 1" link type="primary" size="small" :aria-expanded="showFullSubjectNames"
+              @click="showFullSubjectNames = !showFullSubjectNames">
+              {{ showFullSubjectNames ? 'Свернуть список' : 'Полные названия' }}
+            </el-button>
+          </div>
+          <div v-if="!showFullSubjectNames && subjectsNames.length > 1" class="test-short-names">
+            <el-tag v-for="subject in subjectsNames" :key="subject.id" size="small" type="info"
+              effect="plain" :title="subject.name_subject">
               {{ subject.name_short || subject.name_subject }}
+            </el-tag>
+          </div>
+          <div v-else class="test-full-names-inline">
+            <span v-for="subject in subjectsNames" :key="subject.id" class="full-name-item">
+              {{ subject.name_subject }}
             </span>
           </div>
         </div>
-        <template v-if="subjectsNames.length <= 5 || showFullSubjectNames">
-          <h2 v-for="subject in subjectsNames" :key="subject.id" style="border-bottom: 1px solid gray;">{{ subject.name_subject }}</h2>
-        </template>
       </div>
       <div v-for="(qData, index) in questions" :key="qData.id" :id="`question-${index}`">
-        <div v-if="showCompetences && qData.competences?.length" class="question-competences">
-          <el-tag v-for="c in qData.competences" :key="c.competence_id" effect="plain" size="small">{{ c.competence_name }}</el-tag>
-        </div>
-        <QuestionComponent :qData="qData" :index="index" :showResults="showResults" @answer-submitted="handleAnswerSubmitted"></QuestionComponent>
+        <QuestionComponent :qData="qData" :index="index" :showResults="showResults" :show-competences="showCompetences" @answer-submitted="handleAnswerSubmitted"></QuestionComponent>
       </div>
 
       <div class="results-section" v-if="showResults">
@@ -338,8 +340,8 @@ export default TestingComponent;
 
     <aside class="questions-sidebar">
       <div class="sidebar-test-info">
-        <strong>{{ testingTitle }}</strong>
-        <div class="sidebar-test-tags"><el-tag v-for="subject in subjectsNames" :key="subject.id" size="small" effect="plain" :title="subject.name_subject">{{ subject.name_short || subject.name_subject }}</el-tag></div>
+        <div class="sidebar-test-title">{{ testingTitle }}</div>
+        <div class="sidebar-test-tags"><el-tag v-for="subject in subjectsNames" :key="subject.id" size="small" type="info" effect="plain" :title="subject.name_subject">{{ subject.name_short || subject.name_subject }}</el-tag></div>
         <div class="sidebar-competence-switch">Компетенции <el-switch v-model="showCompetences" size="small" aria-label="Показывать компетенции" /></div>
       </div>
       <div class="timer-container">
@@ -352,7 +354,7 @@ export default TestingComponent;
         </div>
       </div>
 
-      <h3>Вопросы <el-switch v-model="showQuestionDescriptionOnSide" width="180" inline-prompt active-text="показывать описание" inactive-text="скрывать описание" /></h3>
+      <h3 class="sidebar-list-heading">Вопросы <el-switch v-model="showQuestionDescriptionOnSide" size="small" active-text="Описание" aria-label="Показывать описание вопросов" /></h3>
       <div class="questions-sidebar-scroll">
         <div v-for="(qData, index) in questions" :key="`sidebar-${qData.id}`" class="sidebar-question" :class="getQuestionStatus(index)" @click="scrollToQuestion(index)" :title="getQuestionStatusText(index)">
           <span class="question-number">Вопрос {{ index + 1 }}
@@ -391,13 +393,16 @@ export default TestingComponent;
 </template>
 
 <style scoped>
-.question-competences, .sidebar-test-tags { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0; }
-.sidebar-test-info { font-size:12px; line-height:1.35; margin-bottom:6px; }
-.sidebar-competence-switch { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.sidebar-test-info { font-size: 13px; line-height: 1.4; margin-bottom: 4px; }
+.sidebar-test-title { font-weight: 600; overflow-wrap: anywhere; color: var(--color-heading); }
+.sidebar-competence-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; margin-top: 8px; border-top: 1px solid var(--color-border); }
 
-.test-subject-list { margin-top: 8px; }
+.test-subject-list { margin-top: 6px; }
+.test-subject-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.subject-count { font-size: 12px; color: var(--el-text-color-secondary); }
+.test-subject-toolbar :deep(.el-button) { margin: 0; padding: 2px 0; height: auto; }
 .test-short-names { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
-.test-short-names span { padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.9em; }
+.test-short-names > span:not(.el-tag) { padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.9em; }
 .report-subjects { color: #333; margin-bottom: 12px; }
 
 #educationTypeSelect {
@@ -417,43 +422,78 @@ export default TestingComponent;
   }
 }
 
-.container {
-  display: flex;
-  gap: 20px;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px;
-}
-
-.questions-main {
-  flex: 1;
-  max-width: 800px;
-}
-
-.questions-sidebar {
-  width: 300px;
-  padding: 15px;
-  background: #2b2b2b;
-  border-radius: 8px;
-  position: fixed;
-  top: 15px;
-  right: 10px;
-  height: calc(100vh - 15px - 15px);
+.testing-layout {
   display: grid;
-
-
-  .questions-sidebar-scroll {
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
+  grid-template-columns: minmax(0, 1fr) minmax(0, 270px);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
 }
-
+.questions-main { min-width: 0; width: 100%; }
+.questions-main > div { min-width: 0; overflow-wrap: anywhere; }
+.test-heading { margin-bottom: 16px; }
+.test-heading h1 { font-size: clamp(20px, 2vw, 28px); line-height: 1.3; }
+.test-full-names-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.full-name-item {
+  overflow-wrap: anywhere;
+}
+.full-name-item:not(:last-child)::after {
+  content: '•';
+  margin-left: 14px;
+  color: var(--el-text-color-secondary);
+}
+.questions-sidebar {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--color-background-soft);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-text);
+}
+.questions-sidebar > * { flex-shrink: 0; min-width: 0; }
+.questions-sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.sidebar-test-tags { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px; margin-top: 5px; min-width: 0; }
+.sidebar-test-tags :deep(.el-tag), .test-short-names :deep(.el-tag) {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-height: 22px;
+  height: auto;
+  padding: 3px 7px;
+  line-height: 1.3;
+  white-space: normal;
+  --el-tag-bg-color: var(--color-background-mute);
+  --el-tag-border-color: var(--color-border-hover);
+  --el-tag-text-color: var(--color-text);
+}
+.sidebar-test-tags :deep(.el-tag__content), .test-short-names :deep(.el-tag__content) { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+/* Only plain report spans use the legacy border treatment. */
+.test-short-names :deep(.el-tag span) { padding: 0; border: 0; font-size: inherit; }
 .questions-sidebar h3 {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px;
   margin-top: 0;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #ddd;
-  color: #fff;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-heading);
 }
+.sidebar-list-heading :deep(.el-switch__label) { color: var(--color-text); }
 
 .sidebar-question {
   padding: 1px 5px;
@@ -610,6 +650,8 @@ export default TestingComponent;
 .progress-labels {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
   font-size: 14px;
 }
 
@@ -630,12 +672,12 @@ export default TestingComponent;
 .sidebar-summary {
   margin-top: 20px;
   padding-top: 15px;
-  border-top: 1px solid #ddd;
+  border-top: 1px solid var(--color-border);
   line-height: 1em;
 }
 
 .sidebar-summary h4 {
-  color: #fff;
+  color: var(--color-heading);
   margin-top: 0;
   margin-bottom: 10px;
 }
@@ -650,15 +692,15 @@ export default TestingComponent;
 }
 
 .summary-item.correct {
-  color: #e8f5e9;
+  color: var(--el-color-success);
 }
 
 .summary-item.wrong {
-  color: #ffebee;
+  color: var(--el-color-danger);
 }
 
 .summary-item.unanswered {
-  color: #f0f0f0;
+  color: var(--color-text);
 }
 
 .summary-dot {
@@ -680,43 +722,33 @@ export default TestingComponent;
   background: #ccc;
 }
 
-@media (min-width: 360px) and (max-width: 768px) {
-  .container {
-    flex-direction: column;
-  }
-
-  .questions-sidebar {
-    width: auto;
-    position: static;
-    order: 1;
-    margin-bottom: 20px;
-    max-height: 200px;
-  }
-
-  .header-bar {
-    position: static;
-    text-align: center;
-    margin-bottom: 15px;
-  }
-
-  .results-section {
-    width: 100%;
-  }
+/* The app grid reserves the real height of the profile row. */
+@media (min-width: 901px) and (min-height: 600px) {
+  .testing-layout { height: 100%; min-height: 0; align-items: stretch; }
+  .questions-main { min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 8px; }
+  .questions-sidebar { position: static; top: auto; height: 100%; min-height: 0; max-height: none; }
 }
 
+/* On short screens keep all controls accessible in normal page flow. */
+@media (min-width: 901px) and (max-height: 599px) {
+  .questions-sidebar { position: static; max-height: none; overflow: visible; }
+  .questions-sidebar-scroll { max-height: 240px; }
+}
 
-
-
-
-
+@media (max-width: 900px) {
+  .testing-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .questions-sidebar { position: static; grid-row: 1; max-height: none; overflow: visible; }
+  .questions-sidebar-scroll { max-height: 180px; }
+  .results-section { width: 100%; }
+}
 
 .timer-container {
   text-align: center;
-  margin: 20px 0;
+  margin: 6px 0 4px;
 }
 
 .timer-display {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .timer-value {
@@ -727,8 +759,8 @@ export default TestingComponent;
 
 .timer-label {
   display: block;
-  color: #666;
-  font-size: 0.9em;
+  color: var(--el-text-color-secondary);
+  font-size: 0.85em;
 }
 
 .progress-bar {

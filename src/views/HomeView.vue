@@ -31,6 +31,8 @@ export default HomeComponent;
 
   img {
     max-height: 250px;
+    max-width: 100%;
+    object-fit: contain;
     border: 2px solid #2b2b2b;
     border-radius: 10%;
   }
