@@ -21,7 +21,14 @@ class EducationLevelComponent extends Vue {
   }
 
   get subjectListByAcademicGroup() {
-    return this.subjectList.filter(el => el.semestr <= this.profileStore.group.semestr)
+    const currentSemester = Number(this.profileStore.group.semestr)
+    if (!Number.isInteger(currentSemester) || currentSemester < 1) return []
+
+    return this.subjectList.filter(subject => {
+      const semester = Number(subject.semestr)
+      return Number(subject.enabled) === 1 &&
+        Number.isInteger(semester) && semester >= 1 && semester < currentSemester
+    })
   }
 
   // Только завершённые семестры: semestr — текущий семестр студента.
@@ -39,7 +46,7 @@ class EducationLevelComponent extends Vue {
   }
 
   getSubjectsByTeacher(teacher: number) {
-    const filtered = this.subjectListByAcademicGroup.filter(el => el.teacher === teacher)
+    const filtered = this.subjectListByAcademicGroup.filter(el => Number(el.teacher) === Number(teacher))
     if (filtered.length === 0) {
       return []
     }

@@ -64,8 +64,11 @@ watch(sessionKey, async (_, __, onCleanup) => {
 
 const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   if (Number(subject.enabled) !== 1) return false
-  // Все виды тестирования: только предметы завершённых семестров.
-  if (!(Number(subject.semestr) < Number(profileStore.group.semestr))) return false
+  // Используем семестр группы с резервным значением 10 из ProfileStore.
+  const currentSemester = Number(profileStore.group.semestr)
+  const semester = Number(subject.semestr)
+  if (!Number.isInteger(currentSemester) || currentSemester < 1 ||
+    !Number.isInteger(semester) || semester < 1 || semester >= currentSemester) return false
   if (scopeLevel.value !== null && Number(subject.education_level) !== scopeLevel.value) return false
   switch (attemptType.value) {
     case 'subject': return Number(subject.id) === attemptId.value
