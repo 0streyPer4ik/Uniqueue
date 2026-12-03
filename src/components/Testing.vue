@@ -3,7 +3,7 @@ import { validAttemptId, isAttemptType, CompetenceGroup } from "@/interfaces/Att
 import type { AttemptType } from "@/interfaces/AttemptType"
 import { Options, Vue } from "vue-class-component"
 import QuestionComponent from "../components/Question.vue"
-import type { QuestionData } from "../interfaces/QuestionInterface.ts"
+import type { QuestionData, QuestionInterface } from "../interfaces/QuestionInterface.ts"
 import axios from "axios"
 import { ElMessage } from "element-plus"
 import type { MessageParams } from "element-plus"
@@ -15,7 +15,7 @@ import { ProfileStore, SubjectsStore } from "@/stores";
     attempt_type_id: { type: Number, required: true },
     test_title: { type: String, default: "" },
     questions: {
-      type: Array as () => QuestionData[],
+      type: Array as () => (QuestionData & Pick<QuestionInterface, "id_subject">)[],
       required: true,
     },
     id_subjects: {
@@ -29,6 +29,8 @@ import { ProfileStore, SubjectsStore } from "@/stores";
 
 
   watch: {
+    showQuestionSubjects: function (value: boolean) { try { localStorage.setItem("akit.showQuestionSubjects", String(value)) } catch {} },
+    questionListMode: function (value: string) { try { localStorage.setItem("akit.questionListMode", value) } catch {} },
     showCompetences: function (value: boolean) { try { localStorage.setItem("akit.showCompetences", String(value)) } catch {} },
     'questions': function (newQuestions: QuestionData[]) {
       if (newQuestions && newQuestions.length > 0) {
@@ -41,11 +43,12 @@ class TestingComponent extends Vue {
   attempt_type!: AttemptType
   attempt_type_id!: number
   test_title!: string
-  questions!: QuestionData[]
+  questions!: (QuestionData & Pick<QuestionInterface, "id_subject">)[]
   id_subjects!: number[]
   answers: Record<number, boolean | null> = {}
   showResults = false
-  showQuestionDescriptionOnSide = false
+  questionListMode: "compact" | "normal" | "description" = "normal"
+  showQuestionSubjects = true
   showFullSubjectNames = false
   showCompetences = true
 
@@ -192,6 +195,10 @@ class TestingComponent extends Vue {
     return 'danger'
   }
 
+  get subjectById() {
+    return new Map(this.subjectsStore.list.map(subject => [Number(subject.id), subject]))
+  }
+
   get subjectsNames() {
     return this.subjectsStore.list
       .filter(el => this.id_subjects.includes(Number(el.id)))
@@ -259,6 +266,11 @@ class TestingComponent extends Vue {
 
   mounted(): void {
     try { this.showCompetences = localStorage.getItem("akit.showCompetences") !== "false" } catch {}
+    try {
+      this.showQuestionSubjects = localStorage.getItem("akit.showQuestionSubjects") !== "false"
+      const mode = localStorage.getItem("akit.questionListMode")
+      if (mode === "compact" || mode === "normal" || mode === "description") this.questionListMode = mode
+    } catch {}
     if (this.questions.length) this.startTimer()
   }
 
@@ -298,7 +310,9 @@ export default TestingComponent;
         </div>
       </div>
       <div v-for="(qData, index) in questions" :key="qData.id" :id="`question-${index}`">
-        <QuestionComponent :qData="qData" :index="index" :showResults="showResults" :show-competences="showCompetences" @answer-submitted="handleAnswerSubmitted"></QuestionComponent>
+        <QuestionComponent :qData="qData" :index="index" :showResults="showResults" :show-competences="showCompetences"
+          :subject-name="showQuestionSubjects ? (subjectById.get(Number(qData.id_subject))?.name_short || subjectById.get(Number(qData.id_subject))?.name_subject || '') : ''"
+          :subject-title="subjectById.get(Number(qData.id_subject))?.name_subject || ''" @answer-submitted="handleAnswerSubmitted"></QuestionComponent>
       </div>
 
       <div class="results-section" v-if="showResults">
@@ -342,7 +356,20 @@ export default TestingComponent;
       <div class="sidebar-test-info">
         <div class="sidebar-test-title">{{ testingTitle }}</div>
         <div class="sidebar-test-tags"><el-tag v-for="subject in subjectsNames" :key="subject.id" size="small" type="info" effect="plain" :title="subject.name_subject">{{ subject.name_short || subject.name_subject }}</el-tag></div>
-        <div class="sidebar-competence-switch">Компетенции <el-switch v-model="showCompetences" size="small" aria-label="Показывать компетенции" /></div>
+        <div class="sidebar-display-settings">
+          <div class="sidebar-switches">
+            <label class="sidebar-setting">Предмет <el-switch v-model="showQuestionSubjects" size="small" aria-label="Показывать дисциплину у вопроса" /></label>
+            <label class="sidebar-setting">Компетенции <el-switch v-model="showCompetences" size="small" aria-label="Показывать компетенции" /></label>
+          </div>
+          <div class="sidebar-mode-setting">
+            <span>Вопросы</span>
+            <div class="sidebar-mode-options" role="group" aria-label="Вид списка вопросов">
+              <el-button size="small" :class="{ 'mode-active': questionListMode === 'compact' }" :aria-pressed="questionListMode === 'compact'" @click="questionListMode = 'compact'" title="Только номер и статус">№</el-button>
+              <el-button size="small" :class="{ 'mode-active': questionListMode === 'normal' }" :aria-pressed="questionListMode === 'normal'" @click="questionListMode = 'normal'" title="Вопрос и статус">Кратко</el-button>
+              <el-button size="small" :class="{ 'mode-active': questionListMode === 'description' }" :aria-pressed="questionListMode === 'description'" @click="questionListMode = 'description'" title="Вопрос, статус и описание">Текст</el-button>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="timer-container">
         <div class="timer-display">
@@ -354,13 +381,16 @@ export default TestingComponent;
         </div>
       </div>
 
-      <h3 class="sidebar-list-heading">Вопросы <el-switch v-model="showQuestionDescriptionOnSide" size="small" active-text="Описание" aria-label="Показывать описание вопросов" /></h3>
-      <div class="questions-sidebar-scroll">
+      <h3 class="sidebar-list-heading">
+        <span>Вопросы</span>
+        <span class="sidebar-answered-count" title="Отвечено / Всего">{{ results.answeredQuestions }} / {{ results.totalQuestions }}</span>
+      </h3>
+      <div class="questions-sidebar-scroll" :class="{ 'compact-question-list': questionListMode === 'compact' }">
         <div v-for="(qData, index) in questions" :key="`sidebar-${qData.id}`" class="sidebar-question" :class="getQuestionStatus(index)" @click="scrollToQuestion(index)" :title="getQuestionStatusText(index)">
-          <span class="question-number">Вопрос {{ index + 1 }}
-            <span class="question-status-badge">{{ getQuestionStatusText(index) }}</span>
+          <span class="question-number"><span>{{ questionListMode === 'compact' ? '' : 'Вопрос ' }}{{ index + 1 }}</span>
+            <span :class="questionListMode === 'compact' ? 'question-status-text' : 'question-status-badge'">{{ getQuestionStatusText(index) }}</span>
           </span>
-          <span class="question-preview" v-if="showQuestionDescriptionOnSide">
+          <span class="question-preview" v-if="questionListMode === 'description'">
             {{
               qData.content.description?.replace(/_{5,}/g, '_____') ||
               (qData.content.qDescription ? qData.content.qDescription[0] : "Нет описания")
@@ -395,7 +425,62 @@ export default TestingComponent;
 <style scoped>
 .sidebar-test-info { font-size: 13px; line-height: 1.4; margin-bottom: 4px; }
 .sidebar-test-title { font-weight: 600; overflow-wrap: anywhere; color: var(--color-heading); }
-.sidebar-competence-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; margin-top: 8px; border-top: 1px solid var(--color-border); }
+ .sidebar-display-settings {
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 12px;
+  color: var(--color-text);
+  display: grid;
+  gap: 7px;
+}
+.sidebar-switches {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 8px;
+}
+.sidebar-setting, .sidebar-mode-setting { display: flex; align-items: center; gap: 6px; }
+.sidebar-setting :deep(.el-switch) { --el-switch-on-color: var(--el-color-primary); }
+.sidebar-mode-setting { justify-content: space-between; }
+.sidebar-mode-setting > span { flex-shrink: 0; }
+.sidebar-mode-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+}
+.sidebar-mode-options :deep(.el-button) {
+  margin: 0;
+  width: 100%;
+  height: 26px;
+  padding: 0 3px;
+  font-size: 12px;
+  font-weight: 400;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  box-shadow: none;
+}
+.sidebar-mode-options :deep(.el-button:hover),
+.sidebar-mode-options :deep(.el-button:focus-visible) {
+  background: var(--color-background-mute);
+  color: var(--color-heading);
+}
+.sidebar-mode-options :deep(.el-button.mode-active) {
+  background: var(--color-background-mute);
+  border-color: var(--color-border-hover);
+  color: var(--color-heading);
+  font-weight: 600;
+}
+.compact-question-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); align-content: start; gap: 4px; }
+.compact-question-list .sidebar-question { margin: 0; padding: 2px 4px; min-width: 0; }
+.compact-question-list .question-number { font-size: 12px; }
+.compact-question-list .question-status-text { font-size: 11px; white-space: normal; text-align: right; }
+
 
 .test-subject-list { margin-top: 6px; }
 .test-subject-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
@@ -493,7 +578,17 @@ export default TestingComponent;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-heading);
 }
-.sidebar-list-heading :deep(.el-switch__label) { color: var(--color-text); }
+.sidebar-list-heading {
+  font-size: 15px;
+  font-weight: 500;
+}
+.sidebar-answered-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary, var(--color-text));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .sidebar-question {
   padding: 1px 5px;
@@ -541,17 +636,27 @@ export default TestingComponent;
 
 .question-number {
   font-weight: bold;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
   font-size: 14px;
+}
+
+.question-status-text {
+  font-size: 12px;
+  font-weight: normal;
+  color: inherit;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .question-status-badge {
   font-size: 12px;
   padding: 1px 6px;
   border-radius: 5px;
-  position: absolute;
-  right: 1px;
-  top: 0px;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .sidebar-question.correct .question-status-badge {
