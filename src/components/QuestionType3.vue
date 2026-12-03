@@ -170,7 +170,7 @@ export default QuestionType3Component
 </script>
 
 <template>
-  <div>
+  <div class="sequence-question-container">
     <div class="description" v-if="qData.content.description">
       <QuestionContent :text="qData.content.description" />
     </div>
@@ -205,6 +205,14 @@ export default QuestionType3Component
 </template>
 
 <style scoped>
+.sequence-question-container {
+  width: 100%;
+  max-width: 1200px;
+  min-width: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+
 .answers-container {
   display: flex;
   flex-direction: column;

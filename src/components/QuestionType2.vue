@@ -386,8 +386,9 @@ export default QuestionType2Component
 <style scoped>
 .question-container {
   width: 100%;
-  max-width: 1400px;
-  margin: 0 auto;
+  max-width: 1200px;
+  margin: 0;
+  box-sizing: border-box;
 }
 
 .description {
@@ -399,7 +400,7 @@ export default QuestionType2Component
 .matching-container {
   display: flex;
   gap: 20px;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: flex-start;
   position: relative;
   min-height: 200px;
@@ -552,7 +553,7 @@ export default QuestionType2Component
 
 @media (max-width: 768px) {
   .question-container {
-    padding: 15px;
+    padding: 0;
   }
 
   .matching-container {
@@ -628,7 +629,7 @@ export default QuestionType2Component
 
 @media (max-width: 480px) {
   .question-container {
-    padding: 10px;
+    padding: 0;
   }
 
   .description {
