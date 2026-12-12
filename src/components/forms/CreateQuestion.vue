@@ -618,7 +618,6 @@ export default QuestionParserComponent;
 <template>
   <div>
     <h2>Быстрый импорт вопроса</h2>
-    <CompetencePicker v-model="competenceIds" :subject-id="question.id_subject" :disabled="saving" @ready="competenceReady = $event" />
 
     <h3>Тип вопроса</h3>
     <el-radio-group v-model="question.id_question_type" @change="setQuestionType">
@@ -633,6 +632,7 @@ export default QuestionParserComponent;
     <el-select v-model="question.id_subject" filterable :disabled="saving" placeholder="Выберите предмет">
       <el-option v-for="subject in subjects" :key="subject.id" :label="subject.name_subject" :value="subject.id" />
     </el-select>
+    <CompetencePicker v-model="competenceIds" :subject-id="question.id_subject" show-recent :disabled="saving" @ready="competenceReady = $event" />
     <br /><br />
 
     <el-input v-model="inputText" type="textarea" :autosize="{ minRows: 10, maxRows: 20 }" placeholder="Вставьте вопрос и ответы" style="width: 800px" />
