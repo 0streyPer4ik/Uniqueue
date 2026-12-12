@@ -142,6 +142,19 @@ class QuestionParserComponent extends Vue {
     this.fetchSubjects();
   }
 
+  addCorrectAnswer() {
+    if (!Array.isArray(this.question.content.correctAnswer)) {
+      this.question.content.correctAnswer = [];
+    }
+    this.question.content.correctAnswer.push("");
+  }
+
+  removeCorrectAnswer(index: number) {
+    if (Array.isArray(this.question.content.correctAnswer)) {
+      this.question.content.correctAnswer.splice(index, 1);
+    }
+  }
+
   addAnswer() {
     if (this.question?.content?.answers) {
       this.question.content.answers.push({ text: "", isCorrect: false });
@@ -256,9 +269,16 @@ class QuestionParserComponent extends Vue {
         correctAnswer: this.question.content.correctAnswer,
       };
     } else if (this.question.id_question_type === 5) {
+      const correctAnswer = Array.isArray(this.question.content.correctAnswer)
+        ? this.question.content.correctAnswer.map(answer => answer.trim()).filter(Boolean)
+        : [];
+      if (!correctAnswer.length) {
+        ElMessage.warning("Добавьте хотя бы один правильный ответ");
+        return;
+      }
       contentToSave = {
         description: this.question.content.description,
-        correctAnswer: this.question.content.correctAnswer,
+        correctAnswer,
       };
     }
 
@@ -552,9 +572,8 @@ class QuestionParserComponent extends Vue {
     } else if (this.question.id_question_type === 5) {
       const lines = this.inputText.split("\n");
 
-      const correctAnswerLineIndex = lines.findIndex((line) =>
-        line.startsWith("Правильный ответ:"),
-      );
+      const answerPrefix = /^\s*Правильн(?:ый ответ|ые ответы)\s*:\s*/i;
+      const correctAnswerLineIndex = lines.findIndex((line) => answerPrefix.test(line));
 
       this.question.content.description =
         lines
@@ -564,11 +583,15 @@ class QuestionParserComponent extends Vue {
       this.question.content.description = this.question.content.description.replace(/_+/, "_____");
 
       if (correctAnswerLineIndex !== -1) {
+        const answerEnd = lines.findIndex((line, index) =>
+          index > correctAnswerLineIndex && /^\s*Компетенции(?:\s|:|$)/i.test(line));
         this.question.content.correctAnswer = lines
           .slice(correctAnswerLineIndex)
-          .join("/")
-          .split("/")
-          .map((answer) => answer.replace("Правильный ответ:", "").trim())
+          .slice(0, answerEnd === -1 ? undefined : answerEnd - correctAnswerLineIndex)
+          .map((line) => line.replace(answerPrefix, ""))
+          .join("\n")
+          .split(/[\/\r\n]+/)
+          .map((answer) => answer.trim())
           .filter((answer) => answer !== "");
       } else {
         this.question.content.correctAnswer = [];
@@ -604,10 +627,9 @@ class QuestionParserComponent extends Vue {
         { text: "", correctPosition: 4 },
       ];
     }
-    if (type !== 4) {
+    if (type === 4) {
       this.question.content.correctAnswer = "";
-    }
-    if (type !== 5) {
+    } else if (type === 5) {
       this.question.content.correctAnswer = [];
     }
   }
@@ -692,7 +714,17 @@ export default QuestionParserComponent;
 
     <!-- QuestionType5-->
     <div v-else-if="question.id_question_type === 5">
-      <el-input v-model="question.content.correctAnswer" type="textarea" style="width: 1080px" placeholder="Введите варианты правильных ответов через строку" />
+      <h4>Правильные ответы:</h4>
+      <div v-if="Array.isArray(question.content.correctAnswer)">
+        <div v-for="(answer, index) in question.content.correctAnswer" :key="'ca' + index" style="margin-bottom: 8px; max-width: 1080px">
+          <el-input v-model="question.content.correctAnswer[index]" placeholder="Правильный ответ" :disabled="saving">
+            <template #append>
+              <el-button @click="removeCorrectAnswer(index)" type="danger" size="small" :disabled="saving">Удалить</el-button>
+            </template>
+          </el-input>
+        </div>
+      </div>
+      <el-button @click="addCorrectAnswer" :disabled="saving">Добавить ответ</el-button>
     </div>
 
     <el-button type="primary" @click="saveQuestion" :disabled="!competenceReady" :loading="saving">Сохранить</el-button>
