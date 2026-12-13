@@ -11,6 +11,9 @@
         <TrendCharts />
       </el-icon>
     </el-button>
+    <el-button v-if="profileStore.isLoggedIn && profileStore.hasRoleAdmin" @click="router.push({ name: 'competence-matrix' })" title="Матрица компетенций">
+      <el-icon><Grid /></el-icon> Матрица компетенций
+    </el-button>
     <el-button v-if="profileStore.isLoggedIn" @click="logout" type="primary">Выйти</el-button>
     <el-button v-else @click="goToLogin" type="success">Войти</el-button>
   </el-button-group>

@@ -161,6 +161,21 @@ const competenceGroupColumns = computed<TestColumn[]>(() => {
     ...observed.filter(id => !isCompetenceGroup(id)).map(id => ({ key: `competenceGroup:${id}`, name: `Группа ${id}` }))]
 })
 const competenceColumns = computed<TestColumn[]>(() => idsOf('competence').map(id => ({ key: `competence:${id}`, name: groupCompetences.value.find(c => Number(c.competence_id) === id)?.competence_name || `Комп. ${id}`, title: `Компетенция ID ${id}` })))
+// Однородные коды: ОПК-1,3,7,8 / ОПК-1+ОПК-3 → ОПК и 1,3,7,8.
+// Для произвольных названий и смешанных префиксов сохраняем исходный текст.
+const competenceSetHeader = (name: string): string[] => {
+  const match = name.trim().match(/^(ОПК|ПК|УК|ОК)\s*[-–—]?\s*(\d+(?:\s*[,;+]\s*(?:(?:ОПК|ПК|УК|ОК)\s*[-–—]?\s*)?\d+)*)$/iu)
+  if (!match) return [name]
+  const prefix = match[1]!.toUpperCase()
+  const parts = match[2]!.split(/[,;+]/).map(part => part.trim())
+  const numbers: string[] = []
+  for (const part of parts) {
+    const code = part.match(/^(?:(ОПК|ПК|УК|ОК)\s*[-–—]?\s*)?(\d+)$/iu)
+    if (!code || (code[1] && code[1].toUpperCase() !== prefix)) return [name]
+    numbers.push(code[2]!)
+  }
+  return [prefix, numbers.join(',')]
+}
 const competenceSetColumns = computed<TestColumn[]>(() => {
   const level = Number(selectedGroup.value?.education_level)
   const observed = idsOf('competenceSet')
@@ -438,9 +453,9 @@ watch(() => route.params.id, restoreRouteGroup)
 
 <template>
   <div class="student-summary">
-    <h2>
+    <h2 class="analytic-toolbar">
       Студент
-      <el-select v-model="selectedStudentId" style="width: 250px; margin-left: 10px;">
+      <el-select v-model="selectedStudentId" style="width: 250px;">
         <el-option v-for="student in studentsList" :key="student.value" :label="student.label" :value="student.value" />
       </el-select>
       Сводная таблица
@@ -485,9 +500,12 @@ watch(() => route.params.id, restoreRouteGroup)
 
       <el-table-column v-for="group in columnGroups" :key="group.key" :label="group.name" align="left">
         <el-table-column v-for="test in group.columns" :key="test.key" :label="test.name" :column-key="test.key"
-          align="center" :width="60" class-name="result-column" label-class-name="result-column" show-overflow-tooltip>
+          align="center" :width="group.key === 'competenceSets' ? 50 : ['general', 'semesters', 'competenceGroups'].includes(group.key) ? 42 : 60" class-name="result-column" label-class-name="result-column" show-overflow-tooltip>
           <template #header>
-            <span :title="test.title || (test.disabled ? 'Пока недоступно' : test.name)">{{ test.name }}</span>
+            <span v-if="group.key === 'competenceSets'" class="competence-set-header" :title="test.title || test.name">
+              <span v-for="(line, index) in competenceSetHeader(test.name)" :key="index">{{ line }}</span>
+            </span>
+            <span v-else :title="test.title || (test.disabled ? 'Пока недоступно' : test.name)">{{ test.name }}</span>
           </template>
           <template #default="scope">
             <span v-if="test.disabled">—</span>
@@ -516,6 +534,45 @@ watch(() => route.params.id, restoreRouteGroup)
 </template>
 
 <style lang="scss">
+.student-summary .analytic-toolbar {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin: 0 0 8px;
+}
+.student-summary .el-table .el-table__cell {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.student-summary .el-table .result-column .cell {
+  padding-left: 2px;
+  padding-right: 2px;
+  line-height: 20px;
+  font-size: 13px;
+}
+.student-summary th .competence-set-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 14px;
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.student-summary .competence-set-header > span {
+  max-width: 100%;
+}
+.student-summary td.result-column.attempts-indicator .cell {
+  padding-right: 10px;
+}
+.student-summary td.result-column.attempts-indicator .cell div::after {
+  font-size: 8px;
+}
+
 .column-filters {
   display: flex;
   flex-direction: column;

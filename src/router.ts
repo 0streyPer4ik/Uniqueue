@@ -4,6 +4,7 @@ import ProfileView from "./views/ProfileView.vue"
 import SubjectView from "./views/SubjectView.vue"
 import EducationLevelView from "./views/EducationLevelView.vue"
 import AnalyticGroupView from "./views/AnalyticGroupView.vue"
+import CompetenceMatrixView from "./views/CompetenceMatrixView.vue"
 import EditQuestion from "./components/forms/EditQuestion.vue"
 import AllQuestionsList from "./components/forms/AllQuestionsList.vue"
 import CreateQuestion from "./components/forms/CreateQuestion.vue"
@@ -68,6 +69,12 @@ const router = createRouter({
       meta: { title: "АКИТ аналитика группы", requiresAuth: false },
     },
     {
+      path: "/analytic/competence-matrix",
+      name: "competence-matrix",
+      component: CompetenceMatrixView,
+      meta: { title: "Матрица компетенций", requiresAuth: false },
+    },
+    {
       path: "/edit/:id",
       name: "edit",
       component: EditQuestion,
@@ -106,23 +113,11 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to, from, next) => {
+router.beforeEach((to) => {
   const profileStore = ProfileStore()
-  const requiresAuth = to.meta.requiresAuth
-  const requiresAdmin = to.meta.requiresAdmin
-
-  if (requiresAdmin) {
-    if (profileStore.hasRoleAdmin) {
-      next()
-    } else {
-      next({ name: "home" })
-    }
-  }
-
-  if (requiresAuth && !profileStore.isLoggedIn) {
-    next({ name: "enter" })
-  }
-  next()
+  if (to.meta.requiresAuth && !profileStore.isLoggedIn) return { name: "enter" }
+  if (to.meta.requiresAdmin && !profileStore.hasRoleAdmin) return { name: "home" }
+  return true
 })
 
 router.afterEach((to) => {
