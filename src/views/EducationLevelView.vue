@@ -1,8 +1,8 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component"
-import { ProfileStore, SubjectsStore, TeachersStore, QuestionStore } from "@/stores"
+import { ProfileStore, SubjectsStore, TeachersStore, QuestionStore, CompetenceSetsStore } from "@/stores"
 import type { SubjectInterface } from "@/interfaces/QuestionInterface"
-import { CompetenceGroup, competenceGroupIds, competenceGroupName, isAttemptType } from "@/interfaces/AttemptType"
+import { isAttemptType, CompetenceGroup, competenceGroupIds, competenceGroupName } from "@/interfaces/AttemptType"
 import type { AttemptType } from "@/interfaces/AttemptType"
 import axios from "axios"
 import type { AxiosResponse } from "axios"
@@ -15,6 +15,7 @@ class EducationLevelComponent extends Vue {
   questionsStore = QuestionStore()
   teachersStore = TeachersStore()
   profileStore = ProfileStore()
+  competenceSetsStore = CompetenceSetsStore()
 
   id_level: number = 0
   studentData: any[] = []
@@ -71,6 +72,19 @@ class EducationLevelComponent extends Vue {
 
   getCompetenceGroupLabel(id: CompetenceGroup): string {
     return CompetenceGroup[id]
+  }
+
+  get availableCompetenceSets() {
+    if (!this.competenceSetsStore.loaded) return []
+    const subjects = new Set(this.availableTestSubjects.map(s => Number(s.id)))
+    const used = new Set<number>()
+    for (const q of this.questionsStore.list) {
+      if (!subjects.has(Number(q.id_subject))) continue
+      for (const c of q.competences || []) {
+        if (Number(c.competence_level) === this.id_level) used.add(Number(c.competence_id))
+      }
+    }
+    return this.competenceSetsStore.list.filter(s => s.enabled === 1 && s.competence_set_level === this.id_level && s.competence_ids.some(id => used.has(id)))
   }
 
   getSubjectsByTeacher(teacher: number) {
@@ -193,6 +207,7 @@ class EducationLevelComponent extends Vue {
 
   async mounted() {
     this.id_level = parseInt(this.$route.params.id as string)
+    void this.competenceSetsStore.load()
     try {
       const profileStore = ProfileStore()
       const user = profileStore.getUser
@@ -256,6 +271,16 @@ export default EducationLevelComponent;
           </div>
         </div>
       </div>
+      <div v-if="availableCompetenceSets.length" class="general-test-row">
+        <div class="general-test-label">По наборам компетенций</div>
+        <div class="subject-tiles">
+          <div v-for="set in availableCompetenceSets" :key="set.competence_set_id" class="subject-tile">
+            <button type="button" class="subject-title" :title="set.competence_set_name" @click="handleSetSubject('competenceSet', set.competence_set_id)">{{ set.competence_set_name }}</button>
+            <div class="subject-footer"><div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey('competenceSet', set.competence_set_id)] ?? 0)">{{ (latestSubjectPercent[getAttemptKey('competenceSet', set.competence_set_id)] ?? 0) + '%' }}</div></div>
+          </div>
+        </div>
+      </div>
+      <p v-if="competenceSetsStore.failed" role="alert">Не удалось загрузить наборы компетенций.</p>
     </section>
     <div class="page-intro">По преподавателям и предметам</div>
     <div class="teachers-subjects-list">

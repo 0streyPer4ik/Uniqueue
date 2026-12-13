@@ -2,7 +2,7 @@
 import { ref, onMounted, computed, watch, shallowReactive } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import type { MessageParams } from "element-plus"
-import { GroupsStore, SubjectsStore, TeachersStore } from "../stores"
+import { GroupsStore, SubjectsStore, TeachersStore, CompetenceSetsStore } from "../stores"
 import { ElTable, ElTableColumn, ElMessage, ElCheckbox, ElButton } from "element-plus"
 import axios from "axios"
 import { CompetenceGroup, competenceGroupIds, isCompetenceGroup, competenceGroupName, isAttemptType } from "@/interfaces/AttemptType"
@@ -15,6 +15,7 @@ const router = useRouter()
 const subjectStore = SubjectsStore()
 const groupStore = GroupsStore()
 const teacherStore = TeachersStore()
+const competenceSetsStore = CompetenceSetsStore()
 
 // Общие настройки и настройки отображения каждой группы хранятся отдельно.
 const settingsKey = 'akit.analyticGroup.v1'
@@ -160,6 +161,14 @@ const competenceGroupColumns = computed<TestColumn[]>(() => {
     ...observed.filter(id => !isCompetenceGroup(id)).map(id => ({ key: `competenceGroup:${id}`, name: `Группа ${id}` }))]
 })
 const competenceColumns = computed<TestColumn[]>(() => idsOf('competence').map(id => ({ key: `competence:${id}`, name: groupCompetences.value.find(c => Number(c.competence_id) === id)?.competence_name || `Комп. ${id}`, title: `Компетенция ID ${id}` })))
+const competenceSetColumns = computed<TestColumn[]>(() => {
+  const level = Number(selectedGroup.value?.education_level)
+  const observed = idsOf('competenceSet')
+  const used = new Set(groupCompetences.value.map(c => Number(c.competence_id)))
+  const sets = competenceSetsStore.list.filter(s => (s.competence_set_level === level && s.enabled === 1 && s.competence_ids.some(id => used.has(id))) || observed.includes(s.competence_set_id))
+  return [...sets.map(s => ({ key: `competenceSet:${s.competence_set_id}`, name: s.competence_set_name, title: s.competence_set_name })),
+    ...observed.filter(id => !sets.some(s => s.competence_set_id === id)).map(id => ({ key: `competenceSet:${id}`, name: `Набор ${id}` }))]
+})
 const usingSubjectsListGroupedByTeacher = computed(() => {
   const groups = new Map<number | null, { key: string; name: string; columns: TestColumn[] }>()
   const ensure = (id: number | null) => {
@@ -198,6 +207,7 @@ const allColumnGroups = computed(() => [
   { key: 'semesters', name: 'По семестрам', columns: semesterColumns.value },
   { key: 'competenceGroups', name: 'По группам компетенций', columns: competenceGroupColumns.value },
   { key: 'competences', name: 'Компетенции', columns: competenceColumns.value },
+  { key: 'competenceSets', name: 'Наборы компетенций', columns: competenceSetColumns.value },
   ...usingSubjectsListGroupedByTeacher.value,
 ].filter(group => group.columns.length > 0))
 
@@ -206,7 +216,7 @@ const hiddenColumnGroups = ref<string[]>([])
 const columnFilters = computed(() => [
   { key: 'general', name: 'Курсы', keys: ['general'] },
   { key: 'semesters', name: 'Семестры', keys: ['semesters'] },
-  { key: 'competences', name: 'Компетенции', keys: ['competenceGroups', 'competences'] },
+  { key: 'competences', name: 'Компетенции', keys: ['competenceGroups', 'competences', 'competenceSets'] },
   ...usingSubjectsListGroupedByTeacher.value.map(group => ({ key: group.key, name: group.name, keys: [group.key] })),
 ])
 const isFilterChecked = (keys: string[]) => keys.every(key => !hiddenColumnGroups.value.includes(key))
@@ -422,7 +432,7 @@ const restoreRouteGroup = () => {
   groupId.value = id
   if (id !== null && explicitId === null) handleGroupChange(id)
 }
-onMounted(restoreRouteGroup)
+onMounted(() => { restoreRouteGroup(); void competenceSetsStore.load() })
 watch(() => route.params.id, restoreRouteGroup)
 </script>
 
