@@ -40,6 +40,7 @@ const groupId = ref<number | null>(null)
 const dates = ref<string[] | null>(saved.dates === null ? null : validDates(saved.dates) ? saved.dates : ["2026-09-01", "2030-01-01"])
 const calculationMethod = ref<"bestScore" | "latestScore">(saved.calculationMethod === 'latestScore' ? 'latestScore' : 'bestScore')
 const selectedStudentId = ref<number>(0)
+const showHiddenSubjects = ref(saved.showHiddenSubjects === true)
 
 type Attempt = { id: number; date_finish: string; success_percent: number | null; attempt_type: string; attempt_type_id: number | string | null }
 type StudentSummary = Pick<StudentInterface, "id" | "f" | "i"> & { studentAttempts: Attempt[] }
@@ -202,7 +203,9 @@ const usingSubjectsListGroupedByTeacher = computed(() => {
     .filter(key => key.startsWith('subject:'))
     .map(key => Number(key.split(':')[1]))
   for (const id of subjectIds) {
-    const subject = subjectStore.getSubject(id)
+    const subject = subjectStore.list.find(s => Number(s.id) === id)
+    // Неизвестный предмет нельзя считать активным (справочник ещё не загружен или предмет удалён).
+    if (!showHiddenSubjects.value && (!subject || Number(subject.enabled) !== 1)) continue
     ensure(subject?.teacher ?? null).columns.push({ key: `subject:${id}`, name: subject?.name_short || `Предмет ${id}`, title: subject?.name_subject })
   }
   // Преподаватели — в исходном порядке TeachersStore, без сортировки по ФИО.
@@ -246,6 +249,10 @@ const setFilter = (keys: string[], checked: boolean) => {
 const showAllColumns = () => { hiddenColumnGroups.value = [] }
 const hideAllColumns = () => { hiddenColumnGroups.value = columnFilters.value.flatMap(filter => filter.keys) }
 const columnGroups = computed(() => allColumnGroups.value.filter(group => !hiddenColumnGroups.value.includes(group.key)))
+// Element Plus регистрирует вложенные столбцы при монтировании. При изменении
+// состава столбцов пересоздаём таблицу, чтобы не оставались старые колонки.
+const columnLayoutKey = computed(() => JSON.stringify(columnGroups.value.map(group =>
+  [group.key, group.columns.map(column => column.key)])))
 const columnByKey = computed(() => new Map(allColumnGroups.value.flatMap(g => g.columns.map(c => [c.key, c] as const))))
 const EMPTY_CELL: CellSummary = { text: '', className: '', count: 0 }
 const summarize = (attemptsByType: AttemptMap): Record<string, CellSummary> => {
@@ -369,7 +376,8 @@ const groupSettingsKey = (id: number) => `${settingsKey}.group.${id}`
 const saveGeneralSettings = () => writeSettings(settingsKey, {
   groupId: groupId.value,
   dates: dates.value,
-  calculationMethod: calculationMethod.value
+  calculationMethod: calculationMethod.value,
+  showHiddenSubjects: showHiddenSubjects.value
 })
 const saveGroupSettings = () => {
   if (restoringGroup || groupId.value === null) return
@@ -378,7 +386,7 @@ const saveGroupSettings = () => {
     hiddenColumnGroups: hiddenColumnGroups.value
   })
 }
-watch([dates, calculationMethod], saveGeneralSettings, { deep: true, flush: 'sync' })
+watch([dates, calculationMethod, showHiddenSubjects], saveGeneralSettings, { deep: true, flush: 'sync' })
 watch([selectedStudentId, hiddenColumnGroups], saveGroupSettings, { deep: true, flush: 'sync' })
 watch(groupId, (newId, oldId) => {
   if (newId === oldId) return
@@ -477,6 +485,7 @@ watch(() => route.params.id, restoreRouteGroup)
     <div class="column-filters" aria-label="Видимые столбцы таблицы">
       <div class="column-filter-row">
         <span class="column-filter-label">Показывать:</span>
+        <el-checkbox v-model="showHiddenSubjects" border size="small">Показать скрытые предметы</el-checkbox>
         <el-checkbox v-for="filter in columnFilters.slice(0, 3)" :key="filter.key"
           border size="small" :model-value="isFilterChecked(filter.keys)"
           @change="setFilter(filter.keys, $event === true)">{{ filter.name }}</el-checkbox>
@@ -491,7 +500,7 @@ watch(() => route.params.id, restoreRouteGroup)
       </div>
     </div>
     <div v-if="unmappedCount" class="analytic-warning">Попыток без корректного типа или ID: {{ unmappedCount }}. Они учтены в общем количестве, но не распределены по тестам.</div>
-    <el-table  :key="tableRevision" :data="tableData" lazy :load="loadChildren" :tree-props="{ hasChildren: 'hasChildren' }" border :row-key="(row) => String(row.student_id)" :cell-class-name="getCellClassName" max-height="calc(100vh - 210px)">
+    <el-table  :key="`${tableRevision}:${columnLayoutKey}`" :data="tableData" lazy :load="loadChildren" :tree-props="{ hasChildren: 'hasChildren' }" border :row-key="(row) => String(row.student_id)" :cell-class-name="getCellClassName" max-height="calc(100vh - 210px)">
       <el-table-column fixed label="Студент" align="center">
         <el-table-column prop="id" label="№" width="100" align="center"></el-table-column>
         <el-table-column prop="f" label="Фамилия" width="125"></el-table-column>

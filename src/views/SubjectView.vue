@@ -40,7 +40,8 @@ const selectedSetIds = computed(() => new Set(selectedSet.value?.competence_ids 
 watch(sessionKey, () => { if (attemptType.value === 'competenceSet') void competenceSetsStore.load() }, { immediate: true, flush: 'sync' })
 
 const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
-  if (Number(subject.enabled) !== 1) return false
+  // Hidden subjects remain available for individual practice; every mixed type excludes them.
+  if (attemptType.value !== 'subject' && Number(subject.enabled) !== 1) return false
   // Используем семестр группы с резервным значением 10 из ProfileStore.
   const currentSemester = Number(profileStore.group.semestr)
   const semester = Number(subject.semestr)

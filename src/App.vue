@@ -18,10 +18,10 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
-  const qListStore = QuestionStore();
-  const subjectStore = SubjectsStore();
-  const teacherStore = TeachersStore();
-  const groupStore = GroupsStore();
+  const qListStore = QuestionStore()
+  const subjectStore = SubjectsStore()
+  const teacherStore = TeachersStore()
+  const groupStore = GroupsStore()
 
   window.addEventListener('storage', handleStorageChange)
 
@@ -29,8 +29,8 @@ onMounted(() => {
   axios.get<GroupInterface[]>(urlGroups)
     .then((response: AxiosResponse<GroupInterface[]>) => {
       if (!response.data) {
-        console.error('Response data is empty or undefined');
-        return;
+        console.error('Response data is empty or undefined')
+        return
       }
       const groups = [...response.data]
       groupStore.setGroups(groups)
@@ -40,15 +40,15 @@ onMounted(() => {
   axios.get<TeacherInterface[]>(urlTeachers)
     .then((response: AxiosResponse<TeacherInterface[]>) => {
       if (!response.data) {
-        console.error('Response data is empty or undefined');
-        return;
+        console.error('Response data is empty or undefined')
+        return
       }
       const teachers = [...response.data]
       teacherStore.setTeachers(teachers)
     })
 
 
-  const urlSubjects = '/subjects?pagination=false&filter[enabled]=1'
+  const urlSubjects = '/subjects?pagination=false'
   axios.get<SubjectInterface[]>(urlSubjects)
     .then((response: AxiosResponse<SubjectInterface[]>) => {
       if (!response.data) {
@@ -75,7 +75,7 @@ onMounted(() => {
           }
           return processedQuestion
         } catch (error) {
-          console.error(`Error processing question ${index + 1}:`, question, error);
+          console.error(`Error processing question ${index + 1}:`, question, error)
           return {
             ...question,
             content: {
@@ -86,7 +86,7 @@ onMounted(() => {
         }
       })
 
-      qListStore.setQuestions(questions);
+      qListStore.setQuestions(questions)
     })
   //.catch(error => {
   //console.error('There was an error fetching questions!', error);
@@ -96,7 +96,7 @@ onMounted(() => {
   //console.error('Error config:', error.config);
   // console.groupEnd();
   //});
-});
+})
 </script>
 
 <template>

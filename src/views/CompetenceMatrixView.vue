@@ -10,9 +10,10 @@ const groups = GroupsStore(), subjects = SubjectsStore(), questions = QuestionSt
 const catalog = CompetencesStore(), sets = CompetenceSetsStore(), profile = ProfileStore()
 // Separate preferences by account; do not overwrite saved group before the catalog arrives.
 const storageKey = `akit.competenceMatrix.v1.${profile.getUser?.role}.${profile.getUser?.id}`
-type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string> }
+type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string>; showHidden?: boolean }
 let saved: MatrixPreferences = {}
 try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {} } catch { /* defaults */ }
+const showHidden = ref(saved.showHidden !== false)
 const levelTab = ref(saved.level === '2' ? '2' : '1')
 const groupSelections = ref<Record<string, string>>({
   '1': typeof saved.groups?.['1'] === 'string' ? saved.groups['1'] : '',
@@ -24,8 +25,8 @@ const groupId = computed({
 })
 const allowedTabs = computed(() => profile.hasRoleAdmin ? ['stats', 'matrix', 'problems'] : ['stats', 'matrix'])
 const tab = ref(typeof saved.tab === 'string' && allowedTabs.value.includes(saved.tab) ? saved.tab : 'stats')
-watch([levelTab, tab, groupSelections], () => {
-  try { localStorage.setItem(storageKey, JSON.stringify({ level: levelTab.value, tab: tab.value, groups: groupSelections.value })) } catch { /* storage unavailable */ }
+watch([levelTab, tab, groupSelections, showHidden], () => {
+  try { localStorage.setItem(storageKey, JSON.stringify({ level: levelTab.value, tab: tab.value, groups: groupSelections.value, showHidden: showHidden.value })) } catch { /* storage unavailable */ }
 }, { deep: true })
 watch(allowedTabs, list => { if (!list.includes(tab.value)) tab.value = 'stats' })
 const level = computed(() => Number(levelTab.value))
@@ -59,9 +60,9 @@ const validSemester = computed(() => Number.isInteger(current.value) && current.
 const maxSemester = computed(() => level.value === 2 ? 4 : 8)
 const competencies = computed(() => catalog.getByLevel(level.value))
 const byId = computed(() => new Map(catalog.list.map(c => [Number(c.competence_id), c])))
-const levelSubjects = computed(() => subjects.list.filter(s => Number(s.enabled) === 1 && Number(s.education_level) === level.value).slice().sort((a,b) => Number(a.semestr)-Number(b.semestr) || a.name_subject.localeCompare(b.name_subject,'ru')))
+const levelSubjects = computed(() => subjects.list.filter(s => Number(s.education_level) === level.value).slice().sort((a,b) => Number(a.semestr)-Number(b.semestr) || a.name_subject.localeCompare(b.name_subject,'ru')))
 const eligible = (s: SubjectInterface) => validSemester.value && Number.isInteger(Number(s.semestr)) && Number(s.semestr) >= 1 && Number(s.semestr) < current.value && Number(s.semestr) <= maxSemester.value
-const visibleSubjects = levelSubjects
+const visibleSubjects = computed(() => levelSubjects.value.filter(s => showHidden.value || Number(s.enabled) === 1))
 const questionsBySubject = computed(() => {
   const map = new Map<number, QuestionInterface[]>()
   for (const q of questions.list) { const id = Number(q.id_subject); const list = map.get(id) || []; list.push(q); map.set(id,list) }
@@ -72,15 +73,15 @@ const ids = (q: QuestionInterface) => new Set((q.competences || []).map(c => Num
 const matrix = computed(() => visibleSubjects.value.map(s => {
   const counts: Record<number,number> = {}; const list = qList(s)
   for (const q of list) for (const id of ids(q)) counts[id] = (counts[id] || 0) + 1
-  return { id:s.id, name:s.name_subject, sem:s.semestr, total:list.length, missing:list.filter(q => !ids(q).size).length, counts }
+  return { id:s.id, hidden:Number(s.enabled) !== 1, name:s.name_subject, sem:s.semestr, total:list.length, missing:list.filter(q => !ids(q).size).length, counts }
 }))
 const total = computed(() => {
   const counts: Record<number,number> = {}
   for (const row of matrix.value) for (const c of competencies.value) counts[c.competence_id] = (counts[c.competence_id] || 0) + (row.counts[c.competence_id] || 0)
-  return { id:-1, name:'Итого', sem:'', total:matrix.value.reduce((n,r)=>n+r.total,0), missing:matrix.value.reduce((n,r)=>n+r.missing,0), counts }
+  return { id:-1, hidden:false, name:'Итого', sem:'', total:matrix.value.reduce((n,r)=>n+r.total,0), missing:matrix.value.reduce((n,r)=>n+r.missing,0), counts }
 })
-function matrixRowClassName({ row }: { row: { id: number } }): string {
-  return row.id === -1 ? 'total-row' : ''
+function matrixRowClassName({ row }: { row: { id: number; hidden: boolean } }): string {
+  return row.id === -1 ? 'total-row' : row.hidden ? 'hidden-subject-row' : ''
 }
 type StatDef = {key:string; name:string; subject:(s:SubjectInterface)=>boolean; question:(q:QuestionInterface)=>boolean}
 const stats = computed(() => {
@@ -94,12 +95,12 @@ const stats = computed(() => {
     {name:'Курсы',defs:Array.from({length:maxSemester.value/2},(_,i)=>({key:`course:${i+1}`,name:`Курс ${i+1}`,subject:s=>Math.ceil(Number(s.semestr)/2)===i+1 && 2*(i+1)<current.value,question:all}))},
   ]
   return sections.map(section=>({name:section.name, rows:section.defs.map(d=>{
-    let subjectCount=0, questionCount=0
-    for (const s of levelSubjects.value.filter(s=>eligible(s)&&d.subject(s))) { const count=qList(s).filter(d.question).length; if(count) subjectCount++; questionCount+=count }
-    return {key:d.key,name:d.name,subjectCount,questionCount}
-  }).filter(row => !(row.key.startsWith('semester:') || row.key.startsWith('course:')) || row.questionCount > 0)}))
+    let subjectCount=0, questionCount=0, excludedSubjects=0, excludedQuestions=0
+    for (const s of levelSubjects.value.filter(s=>eligible(s)&&d.subject(s))) { const count=qList(s).filter(d.question).length; if (Number(s.enabled) === 1) { if(count) subjectCount++; questionCount+=count } else { if(count) excludedSubjects++; excludedQuestions+=count } }
+    return {key:d.key,name:d.name,subjectCount,questionCount,excludedSubjects,excludedQuestions}
+  }).filter(row => !(row.key.startsWith('semester:') || row.key.startsWith('course:')) || row.questionCount + row.excludedQuestions > 0)}))
 })
-const problems = computed(() => visibleSubjects.value.map(s=>{
+const problems = computed(() => levelSubjects.value.filter(s => Number(s.enabled) === 1).map(s=>{
   const list=qList(s), rows:{id:number|null; problem:string; description:string}[]=[]
   const used=new Set<number>(), linked=new Set((s.competences||[]).map(c=>Number(c.competence_id)))
   if (!list.length) rows.push({id:null,problem:'Нет вопросов',description:''})
@@ -167,8 +168,8 @@ watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.re
               <h3>{{ section.name }}</h3>
               <el-table :data="section.rows" border size="small" row-key="key">
                 <el-table-column prop="name" label="Наименование" min-width="125" />
-                <el-table-column prop="subjectCount" label="Предметов" width="90" align="center" />
-                <el-table-column prop="questionCount" label="Вопросов" width="85" align="center" />
+                <el-table-column label="Активные" align="center"><el-table-column prop="subjectCount" label="Предм." width="62" align="center" /><el-table-column prop="questionCount" label="Вопр." width="62" align="center" /></el-table-column>
+                <el-table-column label="Исключённые" align="center"><el-table-column prop="excludedSubjects" label="Предм." width="62" align="center" /><el-table-column prop="excludedQuestions" label="Вопр." width="62" align="center" /></el-table-column>
               </el-table>
             </section>
           </div>
@@ -178,10 +179,11 @@ watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.re
     <template v-else>
         <p v-if="!questions.list.length" class="hint">Банк вопросов пуст или ещё загружается. Дождитесь загрузки перед оценкой проблем.</p>
         <template v-if="tab==='matrix'">
+          <div class="matrix-visibility"><el-checkbox v-model="showHidden">Показать скрытые предметы</el-checkbox></div>
           <div class="matrix-table-area">
           <el-table :data="[...matrix,total]" border size="small" row-key="id" height="100%" v-loading="catalog.loading" :row-class-name="matrixRowClassName">
-            <el-table-column prop="name" label="Предмет" fixed min-width="240" show-overflow-tooltip/><el-table-column prop="sem" label="Сем." width="58" align="center"/><el-table-column prop="total" label="Всего" width="65" align="center"/><el-table-column prop="missing" label="Без комп." width="85" align="center"><template #default="{row}"><span :class="{'missing':row.missing>0}">{{row.missing}}</span></template></el-table-column>
-            <el-table-column v-for="c in competencies" :key="c.competence_id" :label="c.competence_name" width="76" align="center"><template #default="{row}"><span :class="{'positive':row.counts[c.competence_id]>0}">{{row.counts[c.competence_id] || ''}}</span></template></el-table-column>
+            <el-table-column label="Скрыт" fixed width="54" align="center"><template #default="{row}"><template v-if="row.id !== -1"><span>{{ row.hidden ? 'Да' : '' }}</span></template></template></el-table-column><el-table-column prop="name" label="Предмет" fixed min-width="180" show-overflow-tooltip/><el-table-column prop="sem" label="Сем." width="42" align="center"/><el-table-column prop="total" label="Всего" width="48" align="center"/>
+            <el-table-column v-for="c in competencies" :key="c.competence_id" :label="c.competence_name" width="58" align="center"><template #default="{row}"><span :class="{'positive':row.counts[c.competence_id]>0}">{{row.counts[c.competence_id] || ''}}</span></template></el-table-column>
           </el-table>
           </div>
         </template>
@@ -280,8 +282,8 @@ h3 { font-size: 16px; margin: 5px 0 6px; color: var(--el-text-color-primary); }
 .missing { color: var(--el-color-danger); font-weight: 600; }
 .positive { font-weight: 600; }
 .competence-page :deep(.total-row) { font-weight: 700; --el-table-tr-bg-color: var(--color-background-mute); }
-@media (max-width: 1050px) { .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media (max-width: 680px) { .stats-grid { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 1240px) { .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 820px) { .stats-grid { grid-template-columns: minmax(0,1fr); } }
 /* Уровень подготовки — родительский переключатель; разделы — вложенные вкладки. */
 .filter-bar { gap: 0 12px; }
 .filter-bar .level-tabs { background: var(--color-background-soft); border: 1px solid var(--color-border-hover); border-radius: 6px; padding: 2px; }
@@ -319,6 +321,8 @@ h3 { font-size: 16px; margin: 5px 0 6px; color: var(--el-text-color-primary); }
 .matrix-mode > :not(.matrix-table-area) { flex-shrink: 0; }
 .matrix-table-area { flex: 1 1 0; min-height: 0; min-width: 0; width: 100%; overflow: hidden; }
 .matrix-table-area :deep(.el-table) { width: 100%; height: 100%; }
+.matrix-table-area :deep(.el-table .cell) { padding-left: 4px; padding-right: 4px; }
+.matrix-table-area :deep(.el-table th.el-table__cell .cell) { font-size: 12px; white-space: nowrap; }
 
 /* Separate study modes, retaining one compact selection row. */
 .group-bar { flex-wrap: wrap; gap: 6px 18px; margin-bottom: 5px; }
@@ -333,4 +337,7 @@ h3 { font-size: 16px; margin: 5px 0 6px; color: var(--el-text-color-primary); }
 .group-info > * + *::before { content: '·'; display: inline-block; padding: 0 8px; color: var(--el-text-color-secondary); }
 .group-info strong { color: var(--el-text-color-primary); }
 @media (max-width: 680px) { .group-section + .group-section { border-left: 0; padding-left: 0; } }
+.matrix-visibility { display:flex; align-items:center; margin-bottom:4px; }
+.competence-page :deep(.hidden-subject-row) { --el-table-tr-bg-color: var(--color-background-mute); --el-table-row-hover-bg-color: var(--color-background-soft); color: var(--el-text-color-secondary); }
+.competence-page :deep(.hidden-subject-row td.el-table__cell) { background-color: var(--color-background-mute); }
 </style>

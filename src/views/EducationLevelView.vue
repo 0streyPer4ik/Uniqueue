@@ -18,6 +18,11 @@ class EducationLevelComponent extends Vue {
   competenceSetsStore = CompetenceSetsStore()
 
   id_level: number = 0
+  showHiddenSubjects = (() => { try { return localStorage.getItem("akit.education.showHiddenSubjects") === "true" } catch { return false } })()
+  setShowHiddenSubjects(value: boolean) {
+    this.showHiddenSubjects = value
+    try { localStorage.setItem("akit.education.showHiddenSubjects", String(value)) } catch { /* storage unavailable */ }
+  }
   studentData: any[] = []
   latestSubjectPercent: Record<string, number> = {}
 
@@ -25,16 +30,17 @@ class EducationLevelComponent extends Vue {
     return this.subjectsStore.getSubjects.filter(el => el.education_level == this.id_level)
   }
 
-  get subjectListByAcademicGroup() {
+  get completedSubjectList() {
     const currentSemester = Number(this.profileStore.group.semestr)
     if (!Number.isInteger(currentSemester) || currentSemester < 1) return []
 
     return this.subjectList.filter(subject => {
       const semester = Number(subject.semestr)
-      return Number(subject.enabled) === 1 &&
-        Number.isInteger(semester) && semester >= 1 && semester < currentSemester
+      return Number.isInteger(semester) && semester >= 1 && semester < currentSemester
     })
   }
+
+  get subjectListByAcademicGroup() { return this.completedSubjectList.filter(s => Number(s.enabled) === 1) }
 
   // Только завершённые семестры: semestr — текущий семестр студента.
   get completedSemesters(): number[] {
@@ -87,11 +93,18 @@ class EducationLevelComponent extends Vue {
     return this.competenceSetsStore.list.filter(s => s.enabled === 1 && s.competence_set_level === this.id_level && s.competence_ids.some(id => used.has(id)))
   }
 
+  getHiddenSubjectsByTeacher(teacher: number) {
+    if (!this.showHiddenSubjects) return []
+    return this.completedSubjectList.filter(s => Number(s.teacher) === Number(teacher) && Number(s.enabled) !== 1)
+      .map(s => ({ ...s, attempt_type: "subject" as const, attempt_type_id: s.id, hidden: true }))
+  }
+
+  hasTeacherQuestions(teacher: number) { return this.availableTestSubjects.some(s => Number(s.teacher) === Number(teacher)) }
+
   getSubjectsByTeacher(teacher: number) {
     const filtered = this.subjectListByAcademicGroup.filter(el => Number(el.teacher) === Number(teacher))
-    if (filtered.length === 0) {
-      return []
-    }
+    const hidden = this.getHiddenSubjectsByTeacher(teacher)
+    if (filtered.length === 0) return hidden
     return [
       {
         id: teacher,
@@ -102,12 +115,15 @@ class EducationLevelComponent extends Vue {
         subject_pdf: null,
         education_level: this.id_level,
         teacher,
+        hidden: false,
       },
       ...filtered.map(subject => ({
         ...subject,
         attempt_type: 'subject' as const,
         attempt_type_id: subject.id,
+        hidden: false,
       })),
+      ...hidden,
     ]
   }
 
@@ -239,7 +255,7 @@ export default EducationLevelComponent;
         <div class="general-test-label">По курсам</div>
         <div class="subject-tiles">
           <div class="subject-tile">
-            <button type="button" class="subject-title" title="Тестирование по всем предметам"
+            <button type="button" class="subject-title" :disabled="!availableTestSubjects.length" title="Тестирование по всем предметам"
               @click="handleSetSubject('mix', 0)">Все предметы</button>
             <div class="subject-footer">
               <div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey('mix', 0)] ?? 0)">
@@ -282,20 +298,20 @@ export default EducationLevelComponent;
       </div>
       <p v-if="competenceSetsStore.failed" role="alert">Не удалось загрузить наборы компетенций.</p>
     </section>
-    <div class="page-intro">По преподавателям и предметам</div>
+    <div class="page-intro subject-list-heading"><span>По преподавателям и предметам</span><el-checkbox :model-value="showHiddenSubjects" @change="setShowHiddenSubjects($event === true)">Показать скрытые</el-checkbox></div>
     <div class="teachers-subjects-list">
       <div v-for="teacher in teachers" :key="teacher.teacher_id" class="teacher-card">
         <div v-if="getSubjectsByTeacher(teacher.teacher_id).length > 0" class="subjects-list">
           <h2 class="teacher-name">{{ teacher.f }} {{ teacher.i }} {{ teacher.o }}</h2>
           <div class="subject-tiles">
-            <div v-for="obj in getSubjectsByTeacher(teacher.teacher_id)" :key="getAttemptKey(obj.attempt_type, obj.attempt_type_id)" class="subject-tile">
-              <button type="button" class="subject-title" :title="obj.name_subject"
+            <div v-for="obj in getSubjectsByTeacher(teacher.teacher_id)" :key="getAttemptKey(obj.attempt_type, obj.attempt_type_id)" class="subject-tile" :class="{ 'hidden-subject-tile': obj.hidden, 'first-hidden-subject': obj.hidden && obj.attempt_type_id === getHiddenSubjectsByTeacher(teacher.teacher_id)[0]?.id }">
+              <button type="button" class="subject-title" :disabled="obj.attempt_type === 'teacher' && !hasTeacherQuestions(teacher.teacher_id)" :title="obj.hidden ? obj.name_subject + ' (скрыт)' : obj.name_subject"
                 @click="handleSetSubject(obj.attempt_type, obj.attempt_type_id)">
                 {{ obj.name_short || obj.name_subject }}
               </button>
               <div class="subject-footer">
                 <div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey(obj.attempt_type, obj.attempt_type_id)] ?? 0)">
-                  {{ latestSubjectPercent[getAttemptKey(obj.attempt_type, obj.attempt_type_id)] ?? 0 }}%
+                  {{ (latestSubjectPercent[getAttemptKey(obj.attempt_type, obj.attempt_type_id)] ?? 0) + '%' }}
                 </div>
                 <button v-if="obj.subject_pdf" type="button" class="diagonal pdf-button"
                   title="Открыть PDF" :aria-label="'PDF: ' + obj.name_subject" @click="handleSubjectOpenPdf(obj)">
@@ -465,4 +481,7 @@ export default EducationLevelComponent;
   .subject-tiles { gap: 5px 8px; }
   .subject-tile { flex-basis: 100%; }
 }
+.subject-list-heading { display:flex; align-items:center; flex-wrap:wrap; gap: 4px 16px; }
+.hidden-subject-tile { opacity:.75; border-style:dashed; }
+.first-hidden-subject { margin-left:12px; }
 </style>

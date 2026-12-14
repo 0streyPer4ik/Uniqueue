@@ -48,22 +48,22 @@ const MessageComponent = {
   template: "<div></div>",
   methods: {
     show(options: MessageParams | string) {
-      return ElMessage(options);
+      return ElMessage(options)
     },
     success(message: string) {
-      return ElMessage.success(message);
+      return ElMessage.success(message)
     },
     warning(message: string) {
-      return ElMessage.warning(message);
+      return ElMessage.warning(message)
     },
     error(message: string) {
-      return ElMessage.error(message);
+      return ElMessage.error(message)
     },
     info(message: string) {
-      return ElMessage.info(message);
+      return ElMessage.info(message)
     },
   },
-};
+}
 
 @Options({
   components: {
@@ -72,11 +72,11 @@ const MessageComponent = {
   },
   watch: {
     'question.id_subject': function (newVal) {
-      this.saveToStorage('id_subject', newVal);
-      this.competenceIds = [];
+      this.saveToStorage('id_subject', newVal)
+      this.competenceIds = []
     },
     'question.id_question_type': function (newVal) {
-      this.saveToStorage('id_question_type', newVal);
+      this.saveToStorage('id_question_type', newVal)
     },
   }
 })
@@ -124,169 +124,169 @@ class QuestionParserComponent extends Vue {
 
 
   saveToStorage(key: string, value: any) {
-    localStorage.setItem(`question_parser_${key}`, JSON.stringify(value));
+    localStorage.setItem(`question_parser_${key}`, JSON.stringify(value))
   }
 
   loadFromStorage(key: string) {
-    const saved = localStorage.getItem(`question_parser_${key}`);
-    return saved ? JSON.parse(saved) : null;
+    const saved = localStorage.getItem(`question_parser_${key}`)
+    return saved ? JSON.parse(saved) : null
   }
 
   updateSequencePosition(index: number, value: number) {
     if (this.sequenceData.answersType3[index]) {
-      this.sequenceData.answersType3[index].correctPosition = value;
+      this.sequenceData.answersType3[index].correctPosition = value
     }
   }
 
   mounted() {
-    this.fetchSubjects();
+    this.fetchSubjects()
   }
 
   addCorrectAnswer() {
     if (!Array.isArray(this.question.content.correctAnswer)) {
-      this.question.content.correctAnswer = [];
+      this.question.content.correctAnswer = []
     }
-    this.question.content.correctAnswer.push("");
+    this.question.content.correctAnswer.push("")
   }
 
   removeCorrectAnswer(index: number) {
     if (Array.isArray(this.question.content.correctAnswer)) {
-      this.question.content.correctAnswer.splice(index, 1);
+      this.question.content.correctAnswer.splice(index, 1)
     }
   }
 
   addAnswer() {
     if (this.question?.content?.answers) {
-      this.question.content.answers.push({ text: "", isCorrect: false });
+      this.question.content.answers.push({ text: "", isCorrect: false })
     }
   }
 
   removeAnswer(index: number) {
     if (this.question?.content?.answers) {
-      this.question.content.answers.splice(index, 1);
+      this.question.content.answers.splice(index, 1)
     }
   }
 
   resetCorrectAnswers() {
     if (this.question?.content?.answers) {
       this.question.content.answers.forEach((answer) => {
-        answer.isCorrect = false;
-      });
+        answer.isCorrect = false
+      })
     }
   }
 
   addMatchingPair() {
-    this.matchingData.qDescription.push("");
-    this.matchingData.answersType2.push({ text: "", matches: "" });
+    this.matchingData.qDescription.push("")
+    this.matchingData.answersType2.push({ text: "", matches: "" })
   }
 
   removeMatchingPair(index: number) {
-    this.matchingData.qDescription.splice(index, 1);
-    this.matchingData.answersType2.splice(index, 1);
+    this.matchingData.qDescription.splice(index, 1)
+    this.matchingData.answersType2.splice(index, 1)
   }
 
   resetMatchingPairs() {
-    this.matchingData.qDescription = ["", "", "", ""];
+    this.matchingData.qDescription = ["", "", "", ""]
     this.matchingData.answersType2 = [
       { text: "", matches: "" },
       { text: "", matches: "" },
       { text: "", matches: "" },
       { text: "", matches: "" },
-    ];
+    ]
   }
 
   addSequenceAnswer() {
     this.sequenceData.answersType3.push({
       text: "",
       correctPosition: this.sequenceData.answersType3.length + 1,
-    });
+    })
   }
 
   removeSequenceAnswer(index: number) {
-    this.sequenceData.answersType3.splice(index, 1);
+    this.sequenceData.answersType3.splice(index, 1)
     this.sequenceData.answersType3.forEach((answer, i) => {
-      answer.correctPosition = i + 1;
-    });
+      answer.correctPosition = i + 1
+    })
   }
 
   resetSequenceAnswers() {
     this.sequenceData.answersType3 = this.sequenceData.answersType3.map((answer, i) => ({
       ...answer,
       correctPosition: i + 1,
-    }));
+    }))
   }
 
   async fetchSubjects() {
     try {
-      const response = await axios.get<Subject[]>("/subjects?pagination=false&filter[enabled]=1");
-      this.subjects = response.data;
+      const response = await axios.get<Subject[]>("/subjects?pagination=false")
+      this.subjects = response.data
       // console.log("Fetched Subjects:", this.subjects);
     } catch (error) {
-      console.error("Ошибка при загрузке предметов:", error);
+      console.error("Ошибка при загрузке предметов:", error)
       ElMessage({
         message: "Ошибка при загрузке предметов",
         type: "error",
-      } as MessageParams);
+      } as MessageParams)
     }
   }
 
   saveQuestion() {
     if (!this.competenceReady || this.saving) return
 
-    if (!this.question?.content) return;
+    if (!this.question?.content) return
 
-    let contentToSave;
+    let contentToSave
 
     if (this.question.id_question_type === 1 && this.question.content.answers) {
       const answersToSave = this.question.content.answers.map((answer) => ({
         text: answer.text,
         isCorrect: answer.isCorrect,
-      }));
+      }))
 
       contentToSave = {
         ...this.question.content,
         answers: answersToSave,
-      };
+      }
     } else if (this.question.id_question_type === 2) {
       contentToSave = {
         description: this.question.content.description,
         qDescription: this.matchingData.qDescription,
         answersType2: this.matchingData.answersType2,
-      };
+      }
     } else if (this.question.id_question_type === 3) {
       const answersType3ToSave = this.sequenceData.answersType3.map((answer) => ({
         ...answer,
         correctPosition: answer.correctPosition - 1,
-      }));
+      }))
 
       contentToSave = {
         description: this.question.content.description,
         answersType3: answersType3ToSave,
-      };
+      }
     } else if (this.question.id_question_type === 4) {
       contentToSave = {
         description: this.question.content.description,
         correctAnswer: this.question.content.correctAnswer,
-      };
+      }
     } else if (this.question.id_question_type === 5) {
       const correctAnswer = Array.isArray(this.question.content.correctAnswer)
         ? this.question.content.correctAnswer.map(answer => answer.trim()).filter(Boolean)
-        : [];
+        : []
       if (!correctAnswer.length) {
-        ElMessage.warning("Добавьте хотя бы один правильный ответ");
-        return;
+        ElMessage.warning("Добавьте хотя бы один правильный ответ")
+        return
       }
       contentToSave = {
         description: this.question.content.description,
         correctAnswer,
-      };
+      }
     }
 
     const newQuestion = {
       ...this.question,
       content: JSON.stringify(contentToSave),
-        competence_ids: [...this.competenceIds],
-    };
+      competence_ids: [...this.competenceIds],
+    }
 
     this.saving = true
     axios
@@ -297,25 +297,25 @@ class QuestionParserComponent extends Vue {
         ElMessage({
           message: "Успешно создано!",
           type: "success",
-        } as MessageParams);
+        } as MessageParams)
 
         // Сброс формы
-        this.resetForm();
+        this.resetForm()
       })
       .catch((error) => {
-        console.error("Ошибка!", error);
+        console.error("Ошибка!", error)
         ElMessage({
           message: "Ошибка при создании!",
           type: "error",
-        } as MessageParams);
-      }).finally(() => { this.saving = false });
+        } as MessageParams)
+      }).finally(() => { this.saving = false })
   }
 
   // Добавлен метод для сброса формы
   resetForm() {
     this.competenceIds = []
-    this.inputText = "";
-    this.question.content.description = "";
+    this.inputText = ""
+    this.question.content.description = ""
 
     if (this.question.id_question_type === 1) {
       this.question.content.answers = [
@@ -323,7 +323,7 @@ class QuestionParserComponent extends Vue {
         { text: "", isCorrect: false },
         { text: "", isCorrect: false },
         { text: "", isCorrect: false },
-      ];
+      ]
     } else if (this.question.id_question_type === 2) {
       this.matchingData = {
         qDescription: ["", "", "", ""],
@@ -333,7 +333,7 @@ class QuestionParserComponent extends Vue {
           { text: "", matches: "" },
           { text: "", matches: "" },
         ],
-      };
+      }
     } else if (this.question.id_question_type === 3) {
       this.sequenceData = {
         answersType3: [
@@ -342,49 +342,49 @@ class QuestionParserComponent extends Vue {
           { text: "", correctPosition: 3 },
           { text: "", correctPosition: 4 },
         ],
-      };
+      }
     } else if (this.question.id_question_type === 4) {
-      this.question.content.correctAnswer = "";
+      this.question.content.correctAnswer = ""
     } else if (this.question.id_question_type === 5) {
-      this.question.content.correctAnswer = [];
+      this.question.content.correctAnswer = []
     }
   }
 
   parseText() {
-    const lines = this.inputText.split("\n");
+    const lines = this.inputText.split("\n")
 
     if (this.question.id_question_type === 1) {
-      this.question.content.description = lines[0];
-      const answers: { text: string; isCorrect: boolean }[] = [];
+      this.question.content.description = lines[0]
+      const answers: { text: string; isCorrect: boolean }[] = []
 
       for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
+        const line = lines[i].trim()
         if (line.startsWith("Правильный ответ:")) {
-          break;
+          break
         }
         if (line !== "") {
-          const parts = line.match(/^(.*?)\)(.*)$/);
+          const parts = line.match(/^(.*?)\)(.*)$/)
           if (parts) {
-            answers.push({ text: parts[2].trim(), isCorrect: false });
+            answers.push({ text: parts[2].trim(), isCorrect: false })
           }
         }
       }
 
-      this.question.content.answers = answers;
+      this.question.content.answers = answers
 
-      const correctAnswerLine = lines.find((line) => line.startsWith("Правильный ответ:"));
+      const correctAnswerLine = lines.find((line) => line.startsWith("Правильный ответ:"))
       if (correctAnswerLine) {
-        const correctAnswerLetter = correctAnswerLine.split(":")[1].trim();
+        const correctAnswerLetter = correctAnswerLine.split(":")[1].trim()
 
         this.question.content.answers.forEach((answer) => {
-          const answerLine = lines.find((line) => line.startsWith(correctAnswerLetter + ")"));
+          const answerLine = lines.find((line) => line.startsWith(correctAnswerLetter + ")"))
           if (answerLine) {
-            const parts = answerLine.match(/^(.*?)\)(.*)$/);
+            const parts = answerLine.match(/^(.*?)\)(.*)$/)
             if (parts && parts[2].trim() === answer.text) {
-              answer.isCorrect = true;
+              answer.isCorrect = true
             }
           }
-        });
+        })
       }
     } else if (this.question.id_question_type === 2) {
       if (lines.length < 8) {
@@ -392,199 +392,199 @@ class QuestionParserComponent extends Vue {
           message:
             "Неверный формат входных данных для вопроса на соответствие! Минимум 8 строк требуется.",
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       this.question.content.description = ""
-      const descrMatch = lines[0].match(/^\s*(?:\d+(?:\)|\.))?\s*(.+)\s*$/);
+      const descrMatch = lines[0].match(/^\s*(?:\d+(?:\)|\.))?\s*(.+)\s*$/)
       console.log(descrMatch)
       if (descrMatch) {
-        this.question.content.description = descrMatch[1];
+        this.question.content.description = descrMatch[1]
       }
 
-      this.matchingData.qDescription = [];
-      this.matchingData.answersType2 = [];
+      this.matchingData.qDescription = []
+      this.matchingData.answersType2 = []
 
-      const terms: { letter: string; text: string }[] = [];
-      let i = 2;
+      const terms: { letter: string; text: string }[] = []
+      let i = 2
 
       while (i < lines.length) {
-        const line = lines[i].trim();
+        const line = lines[i].trim()
         if (line !== "") {
-          if (line.includes("Правильный ответ")) break;
+          if (line.includes("Правильный ответ")) break
 
-          const formulation = line.match(/^\s*\d[).]\s*(.*)\t([А-Яа-я])[).]\s*(.*)\s*$/);
+          const formulation = line.match(/^\s*\d[).]\s*(.*)\t([А-Яа-я])[).]\s*(.*)\s*$/)
           if (formulation) {
-            this.matchingData.qDescription.push(formulation[1]);
+            this.matchingData.qDescription.push(formulation[1])
             terms.push({
               letter: formulation[2],
               text: formulation[3],
-            });
+            })
           }
         }
-        i++;
+        i++
       }
 
-      const pairCount = this.matchingData.qDescription.length;
+      const pairCount = this.matchingData.qDescription.length
       if (pairCount !== terms.length || pairCount < 3 || pairCount > 5) {
         ElMessage({
           message:
             "Некорректное количество пар! Должно быть 3 или 4 формулировки и столько же терминов.",
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       while (i < lines.length && !lines[i].includes("Правильный ответ")) {
-        i++;
+        i++
       }
 
       if (i >= lines.length - 2) {
         ElMessage({
           message: 'Не найдена строка "Правильный ответ" или данные ответов!',
           type: "error",
-        });
-        return;
+        })
+        return
       }
-      i++;
+      i++
 
-      const formulationOrder = lines[i].split("\t").map((s) => s.trim());
-      i++;
-      const termLetters = lines[i].split("\t").map((s) => s.trim());
+      const formulationOrder = lines[i].split("\t").map((s) => s.trim())
+      i++
+      const termLetters = lines[i].split("\t").map((s) => s.trim())
 
       if (formulationOrder.length !== pairCount || termLetters.length !== pairCount) {
         ElMessage({
           message: `Неверный формат строки с правильными ответами! Ожидается ${pairCount} значений.`,
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       this.matchingData.answersType2 = terms.map((term) => ({
         text: term.text,
         matches: "",
-      }));
+      }))
 
       for (let j = 0; j < pairCount; j++) {
-        const termLetter = termLetters[j];
-        const formulationIndex = parseInt(formulationOrder[j]) - 1;
+        const termLetter = termLetters[j]
+        const formulationIndex = parseInt(formulationOrder[j]) - 1
 
         if (isNaN(formulationIndex) || formulationIndex < 0 || formulationIndex >= pairCount) {
           ElMessage({
             message: `Неверный индекс формулировки: ${formulationOrder[j]}. Должно быть число от 1 до ${pairCount}.`,
             type: "error",
-          });
-          return;
+          })
+          return
         }
 
-        const termIndex = terms.findIndex((t) => t.letter === termLetter);
+        const termIndex = terms.findIndex((t) => t.letter === termLetter)
         if (termIndex === -1) {
           ElMessage({
             message: `Не найден термин с буквой ${termLetter}`,
             type: "error",
-          });
-          return;
+          })
+          return
         }
 
         this.matchingData.answersType2[termIndex].matches =
-          this.matchingData.qDescription[formulationIndex];
+          this.matchingData.qDescription[formulationIndex]
       }
 
       if (this.matchingData.answersType2.some((item) => !item.matches)) {
         ElMessage({
           message: "Не все соответствия установлены!",
           type: "error",
-        });
-        return;
+        })
+        return
       }
     } else if (this.question.id_question_type === 3) {
       if (lines.length < 3) {
         ElMessage({
           message: "Неверный формат входных данных для вопроса на последовательность!",
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       this.question.content.description = ""
-      const descrMatch = lines[0].match(/^\s*(?:\d+(?:\)|\.))?\s*(.+)\s*$/);
+      const descrMatch = lines[0].match(/^\s*(?:\d+(?:\)|\.))?\s*(.+)\s*$/)
       if (descrMatch) {
-        this.question.content.description = descrMatch[1];
+        this.question.content.description = descrMatch[1]
       }
 
-      this.sequenceData.answersType3 = [];
+      this.sequenceData.answersType3 = []
 
-      const termToLetters: { text: string; letter: string }[] = [];
+      const termToLetters: { text: string; letter: string }[] = []
 
       for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
+        const line = lines[i].trim()
         if (line.startsWith("Правильный ответ:")) {
-          break;
+          break
         }
         if (line !== "") {
-          const parts = line.match(/^(.*?)\)(.*)$/);
+          const parts = line.match(/^(.*?)\)(.*)$/)
           if (parts) {
-            termToLetters.push({ text: parts[2].trim(), letter: parts[1].trim() });
-            this.sequenceData.answersType3.push({ text: parts[2].trim(), correctPosition: 1 });
+            termToLetters.push({ text: parts[2].trim(), letter: parts[1].trim() })
+            this.sequenceData.answersType3.push({ text: parts[2].trim(), correctPosition: 1 })
           }
         }
       }
 
-      const correctAnswerLine = lines.find((line) => line.startsWith("Правильный ответ:"));
+      const correctAnswerLine = lines.find((line) => line.startsWith("Правильный ответ:"))
 
       if (!correctAnswerLine) {
         ElMessage({
           message: 'Не найдена строка "Правильный ответ:"!',
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       const correctAnswers = correctAnswerLine
         .split(":")[1]
         .split(",")
-        .map((s) => s.trim());
-      console.log(correctAnswers);
+        .map((s) => s.trim())
+      console.log(correctAnswers)
       if (correctAnswers.length !== this.sequenceData.answersType3.length) {
         ElMessage({
           message: "Количество правильных ответов не совпадает с количеством вариантов!",
           type: "error",
-        });
-        return;
+        })
+        return
       }
 
       for (let i = 0; i < correctAnswers.length; i++) {
-        const answerLetter = correctAnswers[i];
-        const answerIndex = termToLetters.findIndex((answer) => answer.letter === answerLetter);
+        const answerLetter = correctAnswers[i]
+        const answerIndex = termToLetters.findIndex((answer) => answer.letter === answerLetter)
         if (answerIndex !== -1) {
-          this.sequenceData.answersType3[answerIndex].correctPosition = i + 1;
+          this.sequenceData.answersType3[answerIndex].correctPosition = i + 1
         } else {
           ElMessage({
             message: `Не найден вариант ответа: "${answerLetter}"!`,
             type: "warning",
-          });
+          })
         }
       }
     } else if (this.question.id_question_type === 4) {
-      this.question.content.description = lines[0].replace(/_+/, "_____");
-      this.question.content.correctAnswer = lines[1]?.split(":")[1]?.trim() || "";
+      this.question.content.description = lines[0].replace(/_+/, "_____")
+      this.question.content.correctAnswer = lines[1]?.split(":")[1]?.trim() || ""
     } else if (this.question.id_question_type === 5) {
-      const lines = this.inputText.split("\n");
+      const lines = this.inputText.split("\n")
 
-      const answerPrefix = /^\s*Правильн(?:ый ответ|ые ответы)\s*:\s*/i;
-      const correctAnswerLineIndex = lines.findIndex((line) => answerPrefix.test(line));
+      const answerPrefix = /^\s*Правильн(?:ый ответ|ые ответы)\s*:\s*/i
+      const correctAnswerLineIndex = lines.findIndex((line) => answerPrefix.test(line))
 
       this.question.content.description =
         lines
           .slice(0, correctAnswerLineIndex === -1 ? lines.length : correctAnswerLineIndex)
           .join("\n")
-          .trim() || "";
-      this.question.content.description = this.question.content.description.replace(/_+/, "_____");
+          .trim() || ""
+      this.question.content.description = this.question.content.description.replace(/_+/, "_____")
 
       if (correctAnswerLineIndex !== -1) {
         const answerEnd = lines.findIndex((line, index) =>
-          index > correctAnswerLineIndex && /^\s*Компетенции(?:\s|:|$)/i.test(line));
+          index > correctAnswerLineIndex && /^\s*Компетенции(?:\s|:|$)/i.test(line))
         this.question.content.correctAnswer = lines
           .slice(correctAnswerLineIndex)
           .slice(0, answerEnd === -1 ? undefined : answerEnd - correctAnswerLineIndex)
@@ -592,15 +592,15 @@ class QuestionParserComponent extends Vue {
           .join("\n")
           .split(/[\/\r\n]+/)
           .map((answer) => answer.trim())
-          .filter((answer) => answer !== "");
+          .filter((answer) => answer !== "")
       } else {
-        this.question.content.correctAnswer = [];
+        this.question.content.correctAnswer = []
       }
     }
   }
 
   setQuestionType(type: number) {
-    this.question.id_question_type = type;
+    this.question.id_question_type = type
 
     if (type !== 1) {
       this.question.content.answers = [
@@ -608,16 +608,16 @@ class QuestionParserComponent extends Vue {
         { text: "", isCorrect: false },
         { text: "", isCorrect: false },
         { text: "", isCorrect: false },
-      ];
+      ]
     }
     if (type !== 2) {
-      this.matchingData.qDescription = ["", "", "", ""];
+      this.matchingData.qDescription = ["", "", "", ""]
       this.matchingData.answersType2 = [
         { text: "", matches: "" },
         { text: "", matches: "" },
         { text: "", matches: "" },
         { text: "", matches: "" },
-      ];
+      ]
     }
     if (type !== 3) {
       this.sequenceData.answersType3 = [
@@ -625,16 +625,16 @@ class QuestionParserComponent extends Vue {
         { text: "", correctPosition: 2 },
         { text: "", correctPosition: 3 },
         { text: "", correctPosition: 4 },
-      ];
+      ]
     }
     if (type === 4) {
-      this.question.content.correctAnswer = "";
+      this.question.content.correctAnswer = ""
     } else if (type === 5) {
-      this.question.content.correctAnswer = [];
+      this.question.content.correctAnswer = []
     }
   }
 }
-export default QuestionParserComponent;
+export default QuestionParserComponent
 </script>
 
 <template>
