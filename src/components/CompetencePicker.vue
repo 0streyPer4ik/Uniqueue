@@ -66,7 +66,6 @@ function addRecent(id: number) {
     updateSelection([...props.modelValue, id])
   }
 }
-const selected = computed(() => options.value.filter(c => props.modelValue.includes(c.competence_id)))
 const available = computed(() => loaded.value && !loading.value && !failed.value && !loadingSubject.value && (level.value === 1 || level.value === 2))
 const invalidIds = computed(() => available.value ? props.modelValue.filter(id => !options.value.some(c => c.competence_id === id)) : [])
 const ready = computed(() => available.value && invalidIds.value.length === 0)
@@ -99,17 +98,11 @@ onMounted(load)
 </script>
 <template>
   <div class="competence-picker">
-    <div class="competence-tags">
-      <strong>Компетенции:</strong>
-      <el-tag v-for="c in selected" :key="c.competence_id" size="small" effect="plain">{{ c.competence_name }}</el-tag>
-      <el-tag v-for="id in invalidIds" :key="`invalid-${id}`" size="small" type="danger" effect="plain">{{ invalidName(id) }} (другой уровень или неизвестная компетенция)</el-tag>
-      <span v-if="!selected.length && !invalidIds.length">—</span>
-    </div>
     <div class="competence-controls">
     <el-select :model-value="modelValue" @update:model-value="updateSelection"
       :filter-method="filterOptions" @visible-change="onVisibleChange"
-      multiple filterable clearable collapse-tags collapse-tags-tooltip :loading="loading || loadingSubject"
-      :disabled="disabled || !available" placeholder="Выберите компетенции уровня подготовки" style="width: min(100%, 520px)">
+      multiple filterable clearable :loading="loading || loadingSubject"
+      :disabled="disabled || !available" placeholder="Выберите компетенции уровня подготовки" class="competence-select" aria-label="Компетенции">
       <el-option v-for="c in filteredOptions" :key="c.competence_id" :value="c.competence_id" :label="c.competence_name" />
     </el-select>
     <div v-if="showRecent && available && recentOptions.length" class="competence-recent">
@@ -123,13 +116,17 @@ onMounted(load)
     <el-button v-if="failed" type="danger" link @click="load">Повторить загрузку компетенций</el-button>
     <el-button v-if="subjectError && !failed" type="danger" link @click="loadSubjectLevel">Повторить загрузку предмета</el-button>
     <span v-if="!loading && !loadingSubject && !failed && !subjectError && !available" class="competence-hint">Выберите предмет</span>
+    <div v-if="invalidIds.length" class="competence-invalid">
+      <el-tag v-for="id in invalidIds" :key="`invalid-${id}`" size="small" type="danger" effect="plain">{{ invalidName(id) }} (другой уровень или неизвестная компетенция)</el-tag>
+    </div>
     <el-button v-if="invalidIds.length" type="danger" link :disabled="disabled" @click="removeInvalid">Удалить недопустимые связи</el-button>
   </div>
 </template>
 <style scoped>
 .competence-picker { margin: 8px 0 12px; }
-.competence-tags { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-bottom:5px; }
-.competence-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.competence-invalid { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:5px; }
+.competence-select { width: 100%; min-width: 0; }
+.competence-controls { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .competence-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .competence-recent :deep(.el-button) { margin: 0; }
 .recent-label { font-size: 13px; color: var(--color-text, inherit); margin-right: 3px; }

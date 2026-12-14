@@ -1,12 +1,12 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component";
 import CompetencePicker from '@/components/CompetencePicker.vue'
-import { QuestionStore } from '@/stores'
-import type { CompetenceInterface, QuestionInterface } from '@/interfaces/QuestionInterface'
+import { QuestionStore, SubjectsStore } from '@/stores'
+import type { CompetenceInterface, QuestionInterface, SubjectInterface } from '@/interfaces/QuestionInterface'
 import axios from "axios";
 import type { AxiosResponse } from "axios";
 import { ElMessage } from "element-plus";
-import { ArrowUp, ArrowDown } from "@element-plus/icons-vue";
+import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from "@element-plus/icons-vue";
 
 interface QDataContent {
   description: string;
@@ -47,17 +47,38 @@ interface Question {
     CompetencePicker,
     ArrowUp,
     ArrowDown,
+    ArrowLeft,
+    ArrowRight,
   },
 })
 class QuestionType1Component extends Vue {
   id: number = 0;
   loadingQuestion = false;
   loadSerial = 0;
+  subjectsStore = SubjectsStore()
+  fallbackSubjectName = ''
+  get subjectName(): string {
+    if (this.loadingQuestion || this.question.id !== this.id) return ''
+    return this.subjectsStore.list.find(s => Number(s.id) === Number(this.question.id_subject))?.name_subject || this.fallbackSubjectName || `Предмет № ${this.question.id_subject}`
+  }
   get questionOptions() {
     return this.questionStore.list.map(q => ({ id: Number(q.id), label: `${q.id} — ${q.content.description || q.content.qDescription?.join(' ') || 'Без описания'}` }))
   }
+  get questionIndex(): number {
+    return this.questionOptions.findIndex(q => q.id === this.id)
+  }
+  get previousQuestionId(): number | undefined {
+    return this.questionIndex > 0 ? this.questionOptions[this.questionIndex - 1]?.id : undefined
+  }
+  get nextQuestionId(): number | undefined {
+    return this.questionIndex >= 0 ? this.questionOptions[this.questionIndex + 1]?.id : undefined
+  }
+  moveQuestion(direction: number) {
+    const id = direction < 0 ? this.previousQuestionId : this.nextQuestionId
+    if (id !== undefined) this.selectQuestion(id)
+  }
   selectQuestion(id: number) {
-    if (id > 0 && id !== this.id) this.$router.push({ name: 'edit', params: { id: String(id) } })
+    if (!this.saving && !this.loadingQuestion && id > 0 && id !== this.id) this.$router.push({ name: 'edit', params: { id: String(id) } })
   }
   competenceIds: number[] = []
   competenceReady = false
@@ -90,6 +111,7 @@ class QuestionType1Component extends Vue {
     this.id = Number.isSafeInteger(id) && id > 0 ? id : 0
     this.loadingQuestion = true
     this.competenceIds = []
+    this.fallbackSubjectName = ''
     try {
       if (!this.id) return
       const response: AxiosResponse<Question> = await axios.get('/questions/' + this.id)
@@ -98,6 +120,12 @@ class QuestionType1Component extends Vue {
       if (!Array.isArray(this.question.competences)) throw new Error('Backend did not return competences')
       this.competenceIds = this.question.competences.map(c => Number(c.competence_id))
       this.transformQuestionContent()
+      const subjectId = Number(this.question.id_subject)
+      if (subjectId > 0 && !this.subjectsStore.list.some(s => Number(s.id) === subjectId)) {
+        void axios.get<SubjectInterface>(`/subjects/${subjectId}`).then(({ data }) => {
+          if (serial === this.loadSerial) this.fallbackSubjectName = data.name_subject || ''
+        }).catch(error => console.warn('Не удалось загрузить название предмета', error))
+      }
     } catch (error) {
       if (serial === this.loadSerial) { this.question.id = 0; ElMessage.error('Не удалось загрузить вопрос и компетенции'); console.error(error) }
     } finally { if (serial === this.loadSerial) this.loadingQuestion = false }
@@ -366,9 +394,18 @@ export default QuestionType1Component;
 <template>
   <div>
     <h2>Редактировать вопрос № {{ id }}</h2>
-    <el-select :model-value="id" filterable :disabled="saving" @change="selectQuestion" placeholder="Найти вопрос по номеру или тексту" style="width: min(100%, 900px)">
-      <el-option v-for="q in questionOptions" :key="q.id" :value="q.id" :label="q.label" />
-    </el-select>
+    <div class="question-navigation">
+      <el-tooltip content="Предыдущий вопрос" placement="top">
+        <el-button aria-label="Предыдущий вопрос" :disabled="saving || loadingQuestion || previousQuestionId === undefined" @click="moveQuestion(-1)"><el-icon><ArrowLeft /></el-icon></el-button>
+      </el-tooltip>
+      <el-select :model-value="id" filterable :disabled="saving || loadingQuestion" @change="selectQuestion" placeholder="Найти вопрос по номеру или тексту" class="question-selector">
+        <el-option v-for="q in questionOptions" :key="q.id" :value="q.id" :label="q.label" />
+      </el-select>
+      <el-tooltip content="Следующий вопрос" placement="top">
+        <el-button aria-label="Следующий вопрос" :disabled="saving || loadingQuestion || nextQuestionId === undefined" @click="moveQuestion(1)"><el-icon><ArrowRight /></el-icon></el-button>
+      </el-tooltip>
+    </div>
+    <div v-if="subjectName" class="question-subject-name">Предмет: {{ subjectName }}</div>
     <CompetencePicker v-model="competenceIds" :subject-id="question.id_subject" :disabled="loadingQuestion || saving" @ready="competenceReady = $event" />
     <h3>Тип {{ question.id_question_type }}</h3>
     <br />
@@ -473,6 +510,11 @@ export default QuestionType1Component;
 </template>
 
 <style scoped>
+.question-navigation { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+.question-navigation .el-button { flex: 0 0 auto; margin: 0; }
+.question-selector { flex: 1 1 0; min-width: 0; }
+.question-subject-name { margin-top: 8px; color: var(--color-text, inherit); overflow-wrap: anywhere; }
+
 .question-description-input {
   width: 100%;
   margin-bottom: 15px;
