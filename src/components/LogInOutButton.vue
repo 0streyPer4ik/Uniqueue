@@ -4,14 +4,14 @@
       <el-icon>
         <User />
       </el-icon>
-      {{ profileStore.fio }}, {{ profileStore.group.name }}
+      {{ profileStore.fio }}{{ profileStore.hasRoleTeacher ? ", Преподаватель" : `, ${profileStore.group.name}` }}
     </el-button>
-    <el-button v-if="profileStore.hasRoleAdmin" @click="showStatistics" type="warning">
+    <el-button v-if="profileStore.canViewCompetenceMatrix" @click="showStatistics" type="warning" title="Статистика прохождения тестирования" aria-label="Статистика прохождения тестирования">
       <el-icon>
         <TrendCharts />
       </el-icon>
     </el-button>
-    <el-button v-if="profileStore.isLoggedIn && profileStore.hasRoleAdmin" @click="router.push({ name: 'competence-matrix' })" title="Матрица компетенций">
+    <el-button v-if="profileStore.canViewCompetenceMatrix" @click="router.push({ name: 'competence-matrix' })" title="Матрица компетенций">
       <el-icon><Grid /></el-icon> Матрица компетенций
     </el-button>
     <el-button v-if="profileStore.isLoggedIn" @click="logout" type="primary">Выйти</el-button>
@@ -46,6 +46,10 @@ const showProfile = () => {
 }
 
 const showStatistics = () => {
+  if (profileStore.hasRoleTeacher) {
+    router.push({ name: 'analytic-group', params: { id: '' } })
+    return
+  }
   router.push({
     name: 'analytic-group',
     params: { id: 4 }

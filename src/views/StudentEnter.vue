@@ -2,11 +2,11 @@
   <div class="enter-over">
     <div class="enter-container">
       <div class="enter-card">
-        <h2 class="enter-title">Вход для студентов</h2>
+        <h2 class="enter-title">Вход</h2>
 
         <form @submit.prevent="handleLogin" class="enter-form">
           <div class="form-group">
-            <label for="studentId" class="form-label">ID студента</label>
+            <label for="studentId" class="form-label">ID студента / логин</label>
             <input id="studentId" v-model="studentId" type="text" class="form-input" placeholder="Введите ваш ID" required autocomplete="off" />
           </div>
 
@@ -51,7 +51,9 @@ class StudentEnter extends Vue {
         message: "Успешно вошли",
         type: "success",
       } as MessageParams)
-      if (this.profileStore.group.education_level) {
+      if (this.profileStore.hasRoleTeacher) {
+        await this.$router.replace({ name: "competence-matrix" })
+      } else if (this.profileStore.group.education_level) {
         window.location.replace('/education-level/' + this.profileStore.group.education_level)
       } else {
         window.location.replace('/')

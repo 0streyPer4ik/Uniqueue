@@ -72,7 +72,7 @@ const router = createRouter({
       path: "/analytic/competence-matrix",
       name: "competence-matrix",
       component: CompetenceMatrixView,
-      meta: { title: "Матрица компетенций", requiresAuth: false },
+      meta: { title: "Матрица компетенций", requiresAuth: true, requiresMatrixAccess: true },
     },
     {
       path: "/edit/:id",
@@ -116,6 +116,7 @@ const router = createRouter({
 router.beforeEach((to) => {
   const profileStore = ProfileStore()
   if (to.meta.requiresAuth && !profileStore.isLoggedIn) return { name: "enter" }
+  if (to.meta.requiresMatrixAccess && !profileStore.canViewCompetenceMatrix) return { name: "home" }
   if (to.meta.requiresAdmin && !profileStore.hasRoleAdmin) return { name: "home" }
   return true
 })

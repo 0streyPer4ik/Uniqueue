@@ -8,7 +8,26 @@ import type { QuestionInterface, SubjectInterface } from '@/interfaces/QuestionI
 const router = useRouter()
 const groups = GroupsStore(), subjects = SubjectsStore(), questions = QuestionStore()
 const catalog = CompetencesStore(), sets = CompetenceSetsStore(), profile = ProfileStore()
-const levelTab = ref('1'), groupId = ref(''), tab = ref('stats')
+// Separate preferences by account; do not overwrite saved group before the catalog arrives.
+const storageKey = `akit.competenceMatrix.v1.${profile.getUser?.role}.${profile.getUser?.id}`
+type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string> }
+let saved: MatrixPreferences = {}
+try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {} } catch { /* defaults */ }
+const levelTab = ref(saved.level === '2' ? '2' : '1')
+const groupSelections = ref<Record<string, string>>({
+  '1': typeof saved.groups?.['1'] === 'string' ? saved.groups['1'] : '',
+  '2': typeof saved.groups?.['2'] === 'string' ? saved.groups['2'] : '',
+})
+const groupId = computed({
+  get: () => groupSelections.value[levelTab.value] || '',
+  set: (value: string) => { groupSelections.value[levelTab.value] = value },
+})
+const allowedTabs = computed(() => profile.hasRoleAdmin ? ['stats', 'matrix', 'problems'] : ['stats', 'matrix'])
+const tab = ref(typeof saved.tab === 'string' && allowedTabs.value.includes(saved.tab) ? saved.tab : 'stats')
+watch([levelTab, tab, groupSelections], () => {
+  try { localStorage.setItem(storageKey, JSON.stringify({ level: levelTab.value, tab: tab.value, groups: groupSelections.value })) } catch { /* storage unavailable */ }
+}, { deep: true })
+watch(allowedTabs, list => { if (!list.includes(tab.value)) tab.value = 'stats' })
 const level = computed(() => Number(levelTab.value))
 // Semester determines question eligibility, not whether a group is shown.
 const levelGroups = computed(() => groups.list.filter(g => Number(g.education_level) === level.value)
@@ -30,7 +49,8 @@ const groupedLevelGroups = computed(() => {
   return [...sections].map(([mode, items]) => ({ mode, items })).sort((a,b) => rank(a.mode)-rank(b.mode))
 })
 const unclassifiedGroupCount = computed(() => groups.list.filter(g => ![1,2].includes(Number(g.education_level))).length)
-watch(levelGroups, list => {
+watch([levelGroups, levelTab], ([list]) => {
+  if (!list.length) return
   if (!list.some(g => String(g.academicGroup_id) === groupId.value)) groupId.value = list[0] ? String(list[0].academicGroup_id) : ''
 }, { immediate: true })
 const group = computed(() => levelGroups.value.find(g => String(g.academicGroup_id) === groupId.value))
@@ -96,12 +116,12 @@ const problems = computed(() => visibleSubjects.value.map(s=>{
 }).filter(s=>s.rows.length))
 const problemCount=computed(()=>problems.value.reduce((n,s)=>n+s.rows.length,0))
 function edit(row:{id:number|null}) {if(row.id!==null && profile.hasRoleAdmin) window.open(router.resolve({name:'edit',params:{id:row.id}}).href,'_blank','noopener,noreferrer')}
-onMounted(()=>{if(profile.hasRoleAdmin){void catalog.load();void sets.load()}})
-watch(()=>profile.hasRoleAdmin, admin=>{if(!admin) void router.replace({name:'home'})})
+onMounted(()=>{if(profile.canViewCompetenceMatrix){void catalog.load();void sets.load()}})
+watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.replace({name:'home'})})
 </script>
 
 <template>
-  <main v-if="profile.hasRoleAdmin" class="competence-page" :class="{ 'matrix-mode': tab === 'matrix' }">
+  <main v-if="profile.canViewCompetenceMatrix" class="competence-page" :class="{ 'matrix-mode': tab === 'matrix' }">
     <el-alert v-if="catalog.failed || sets.failed" type="error" :closable="false" title="Не удалось загрузить справочник компетенций или наборов" show-icon><el-button size="small" @click="catalog.load(); sets.load()">Повторить</el-button></el-alert>
     <div class="filter-bar">
       <el-tabs v-model="levelTab" class="level-tabs" aria-label="Уровень подготовки">
@@ -112,7 +132,7 @@ watch(()=>profile.hasRoleAdmin, admin=>{if(!admin) void router.replace({name:'ho
       <el-tabs v-model="tab" class="section-tabs" aria-label="Раздел">
         <el-tab-pane label="Статистика" name="stats" />
         <el-tab-pane label="Матрица компетенций" name="matrix" />
-        <el-tab-pane :label="`Проблемы (${problemCount})`" name="problems" />
+        <el-tab-pane v-if="profile.hasRoleAdmin" :label="`Проблемы (${problemCount})`" name="problems" />
       </el-tabs>
       <el-tooltip v-if="tab!=='stats'" :content="`Все семестры · ${visibleSubjects.length} дисциплин`" placement="bottom">
         <span class="scope-label">Дисциплин: {{ visibleSubjects.length }}</span>
@@ -165,7 +185,7 @@ watch(()=>profile.hasRoleAdmin, admin=>{if(!admin) void router.replace({name:'ho
           </el-table>
           </div>
         </template>
-        <template v-else>
+        <template v-else-if="profile.hasRoleAdmin">
           <el-empty v-if="!problems.length" description="Проблем не обнаружено в загруженных данных"/>
           <el-collapse v-else><el-collapse-item v-for="s in problems" :key="s.id" :name="s.id" :title="`${s.name} (${s.rows.length})`"><el-table :data="s.rows" size="small" border @row-dblclick="edit"><el-table-column prop="id" label="ID" width="85"/><el-table-column prop="problem" label="Проблема" min-width="220"/><el-table-column prop="description" label="Вопрос" min-width="260" show-overflow-tooltip/><el-table-column label="Редактор" width="100"><template #default="{row}"><el-button v-if="row.id!==null" link type="primary" @click="edit(row)">Открыть</el-button></template></el-table-column></el-table></el-collapse-item></el-collapse>
           <p class="hint">Двойной щелчок по строке вопроса открывает редактор.</p>

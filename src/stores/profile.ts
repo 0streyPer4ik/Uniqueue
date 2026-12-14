@@ -43,6 +43,12 @@ export const ProfileStore = defineStore('profile', {
       return this.getUser?.group || { semestr: 10, name: 'loading', year: 0, education_level: null }
     },
 
+    hasRoleTeacher(state): boolean {
+      return state.user?.role === 'teacher'
+    },
+    canViewCompetenceMatrix(): boolean {
+      return this.isLoggedIn && (this.hasRoleAdmin || this.hasRoleTeacher)
+    },
     hasRoleAdmin(state): boolean {
       return state.user?.role === 'admin'
     },
@@ -54,10 +60,10 @@ export const ProfileStore = defineStore('profile', {
 
     setUser(data: any) {
       try {
-        console.log(data)
         this.user = data.user
         localStorage.setItem("authToken", data.token)
         localStorage.setItem("user", JSON.stringify(data.user))
+        this.checkIsLoggedInState()
       } catch (error) {
         console.error('Ошибка сохранения данных пользователя:', error)
       }
