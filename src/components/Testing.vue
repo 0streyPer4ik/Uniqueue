@@ -47,7 +47,7 @@ class TestingComponent extends Vue {
   id_subjects!: number[]
   answers: Record<number, boolean | null> = {}
   showResults = false
-  questionListMode: "compact" | "normal" | "description" = "normal"
+  questionListMode: "numbers" | "compact" | "normal" | "description" = "normal"
   showQuestionSubjects = true
   showFullSubjectNames = false
   showCompetences = true
@@ -269,7 +269,7 @@ class TestingComponent extends Vue {
     try {
       this.showQuestionSubjects = localStorage.getItem("akit.showQuestionSubjects") !== "false"
       const mode = localStorage.getItem("akit.questionListMode")
-      if (mode === "compact" || mode === "normal" || mode === "description") this.questionListMode = mode
+      if (mode === "numbers" || mode === "compact" || mode === "normal" || mode === "description") this.questionListMode = mode
     } catch {}
     if (this.questions.length) this.startTimer()
   }
@@ -364,6 +364,7 @@ export default TestingComponent;
           <div class="sidebar-mode-setting">
             <span>Вопросы</span>
             <div class="sidebar-mode-options" role="group" aria-label="Вид списка вопросов">
+              <el-button size="small" :class="{ 'mode-active': questionListMode === 'numbers' }" :aria-pressed="questionListMode === 'numbers'" @click="questionListMode = 'numbers'" title="Только номера вопросов">123</el-button>
               <el-button size="small" :class="{ 'mode-active': questionListMode === 'compact' }" :aria-pressed="questionListMode === 'compact'" @click="questionListMode = 'compact'" title="Только номер и статус">№</el-button>
               <el-button size="small" :class="{ 'mode-active': questionListMode === 'normal' }" :aria-pressed="questionListMode === 'normal'" @click="questionListMode = 'normal'" title="Вопрос и статус">Кратко</el-button>
               <el-button size="small" :class="{ 'mode-active': questionListMode === 'description' }" :aria-pressed="questionListMode === 'description'" @click="questionListMode = 'description'" title="Вопрос, статус и описание">Текст</el-button>
@@ -385,10 +386,10 @@ export default TestingComponent;
         <span>Вопросы</span>
         <span class="sidebar-answered-count" title="Отвечено / Всего">{{ results.answeredQuestions }} / {{ results.totalQuestions }}</span>
       </h3>
-      <div class="questions-sidebar-scroll" :class="{ 'compact-question-list': questionListMode === 'compact' }">
-        <div v-for="(qData, index) in questions" :key="`sidebar-${qData.id}`" class="sidebar-question" :class="getQuestionStatus(index)" @click="scrollToQuestion(index)" :title="getQuestionStatusText(index)">
-          <span class="question-number"><span>{{ questionListMode === 'compact' ? '' : 'Вопрос ' }}{{ index + 1 }}</span>
-            <span :class="questionListMode === 'compact' ? 'question-status-text' : 'question-status-badge'">{{ getQuestionStatusText(index) }}</span>
+      <div class="questions-sidebar-scroll" :class="{ 'compact-question-list': questionListMode === 'compact', 'numbers-question-list': questionListMode === 'numbers' }">
+        <div v-for="(qData, index) in questions" :key="`sidebar-${qData.id}`" class="sidebar-question" :class="getQuestionStatus(index)" @click="scrollToQuestion(index)" :title="`Вопрос ${index + 1}: ${getQuestionStatusText(index)}`">
+          <span class="question-number"><span>{{ questionListMode === 'compact' || questionListMode === 'numbers' ? '' : 'Вопрос ' }}{{ index + 1 }}</span>
+            <span v-if="questionListMode !== 'numbers'" :class="questionListMode === 'compact' ? 'question-status-text' : 'question-status-badge'">{{ getQuestionStatusText(index) }}</span>
           </span>
           <span class="question-preview" v-if="questionListMode === 'description'">
             {{
@@ -447,7 +448,7 @@ export default TestingComponent;
 .sidebar-mode-setting > span { flex-shrink: 0; }
 .sidebar-mode-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   flex: 1;
   min-width: 0;
   gap: 3px;
@@ -480,6 +481,32 @@ export default TestingComponent;
 .compact-question-list .sidebar-question { margin: 0; padding: 2px 4px; min-width: 0; }
 .compact-question-list .question-number { font-size: 12px; }
 .compact-question-list .question-status-text { font-size: 11px; white-space: normal; text-align: right; }
+.numbers-question-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-content: start;
+  gap: 4px;
+}
+.numbers-question-list .sidebar-question {
+  margin: 0;
+  padding: 3px 1px;
+  min-width: 0;
+  min-height: 24px;
+  justify-content: center;
+  border-left-width: 1px;
+  box-sizing: border-box;
+}
+.numbers-question-list .question-number {
+  justify-content: center;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.numbers-question-list .sidebar-question:hover {
+  transform: none;
+  outline: 1px solid currentColor;
+}
+
 
 
 .test-subject-list { margin-top: 6px; }
@@ -554,7 +581,7 @@ export default TestingComponent;
   color: var(--color-text);
 }
 .questions-sidebar > * { flex-shrink: 0; min-width: 0; }
-.questions-sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.questions-sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 10px; box-sizing: border-box; }
 .sidebar-test-tags { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 3px; margin-top: 5px; min-width: 0; }
 .sidebar-test-tags :deep(.el-tag), .test-short-names :deep(.el-tag) {
   flex: 0 0 auto;

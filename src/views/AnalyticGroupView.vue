@@ -2,7 +2,7 @@
 import { ref, onMounted, computed, watch, shallowReactive } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import type { MessageParams } from "element-plus"
-import { GroupsStore, SubjectsStore, TeachersStore, CompetenceSetsStore } from "../stores"
+import { GroupsStore, SubjectsStore, TeachersStore, CompetenceSetsStore, SubjectGroupsStore } from "../stores"
 import { ElTable, ElTableColumn, ElMessage, ElCheckbox, ElButton } from "element-plus"
 import axios from "axios"
 import { CompetenceGroup, competenceGroupIds, isCompetenceGroup, competenceGroupName, isAttemptType } from "@/interfaces/AttemptType"
@@ -16,6 +16,7 @@ const subjectStore = SubjectsStore()
 const groupStore = GroupsStore()
 const teacherStore = TeachersStore()
 const competenceSetsStore = CompetenceSetsStore()
+const subjectGroupsStore = SubjectGroupsStore()
 
 // Общие настройки и настройки отображения каждой группы хранятся отдельно.
 const settingsKey = 'akit.analyticGroup.v1'
@@ -185,6 +186,15 @@ const competenceSetColumns = computed<TestColumn[]>(() => {
   return [...sets.map(s => ({ key: `competenceSet:${s.competence_set_id}`, name: s.competence_set_name, title: s.competence_set_name })),
     ...observed.filter(id => !sets.some(s => s.competence_set_id === id)).map(id => ({ key: `competenceSet:${id}`, name: `Набор ${id}` }))]
 })
+const subjectGroupColumns = computed<TestColumn[]>(() => {
+  const level = Number(selectedGroup.value?.education_level)
+  const current = Number(selectedGroup.value?.semestr)
+  const observed = idsOf('subjectGroup')
+  const eligible = new Set(subjectStore.list.filter(s => Number(s.enabled) === 1 && Number(s.education_level) === level && Number(s.semestr) > 0 && Number(s.semestr) < current).map(s => Number(s.id)))
+  const groups = subjectGroupsStore.list.filter(g => (g.subject_group_level === level && g.enabled === 1 && g.subject_ids.some(id => eligible.has(id))) || observed.includes(g.subject_group_id))
+  return [...groups.map(g => ({ key: `subjectGroup:${g.subject_group_id}`, name: g.subject_group_name, title: g.subject_group_name + ': ' + subjectStore.list.filter(s => g.subject_ids.includes(Number(s.id))).map(s => s.name_subject).join(', ') })),
+    ...observed.filter(id => !groups.some(g => g.subject_group_id === id)).map(id => ({ key: `subjectGroup:${id}`, name: `Группа ${id}` }))]
+})
 const usingSubjectsListGroupedByTeacher = computed(() => {
   const groups = new Map<number | null, { key: string; name: string; columns: TestColumn[] }>()
   const ensure = (id: number | null) => {
@@ -226,6 +236,7 @@ const allColumnGroups = computed(() => [
   { key: 'competenceGroups', name: 'По группам компетенций', columns: competenceGroupColumns.value },
   { key: 'competences', name: 'Компетенции', columns: competenceColumns.value },
   { key: 'competenceSets', name: 'Наборы компетенций', columns: competenceSetColumns.value },
+  { key: 'subjectGroups', name: 'Группы предметов', columns: subjectGroupColumns.value },
   ...usingSubjectsListGroupedByTeacher.value,
 ].filter(group => group.columns.length > 0))
 
@@ -235,6 +246,7 @@ const columnFilters = computed(() => [
   { key: 'general', name: 'Курсы', keys: ['general'] },
   { key: 'semesters', name: 'Семестры', keys: ['semesters'] },
   { key: 'competences', name: 'Компетенции', keys: ['competenceGroups', 'competences', 'competenceSets'] },
+  { key: 'subjectGroups', name: 'Группы предметов', keys: ['subjectGroups'] },
   ...usingSubjectsListGroupedByTeacher.value.map(group => ({ key: group.key, name: group.name, keys: [group.key] })),
 ])
 const isFilterChecked = (keys: string[]) => keys.every(key => !hiddenColumnGroups.value.includes(key))
@@ -455,7 +467,7 @@ const restoreRouteGroup = () => {
   groupId.value = id
   if (id !== null && explicitId === null) handleGroupChange(id)
 }
-onMounted(() => { restoreRouteGroup(); void competenceSetsStore.load() })
+onMounted(() => { restoreRouteGroup(); void competenceSetsStore.load(); void subjectGroupsStore.load() })
 watch(() => route.params.id, restoreRouteGroup)
 </script>
 
@@ -486,15 +498,15 @@ watch(() => route.params.id, restoreRouteGroup)
       <div class="column-filter-row">
         <span class="column-filter-label">Показывать:</span>
         <el-checkbox v-model="showHiddenSubjects" border size="small">Показать скрытые предметы</el-checkbox>
-        <el-checkbox v-for="filter in columnFilters.slice(0, 3)" :key="filter.key"
+        <el-checkbox v-for="filter in columnFilters.slice(0, 4)" :key="filter.key"
           border size="small" :model-value="isFilterChecked(filter.keys)"
           @change="setFilter(filter.keys, $event === true)">{{ filter.name }}</el-checkbox>
         <el-button size="small" @click="showAllColumns">Все</el-button>
         <el-button size="small" @click="hideAllColumns">Ничего</el-button>
       </div>
-      <div v-if="columnFilters.length > 3" class="column-filter-row">
+      <div v-if="columnFilters.length > 4" class="column-filter-row">
         <span class="column-filter-label">Преподаватели:</span>
-        <el-checkbox v-for="filter in columnFilters.slice(3)" :key="filter.key"
+        <el-checkbox v-for="filter in columnFilters.slice(4)" :key="filter.key"
           border size="small" :model-value="isFilterChecked(filter.keys)"
           @change="setFilter(filter.keys, $event === true)">{{ filter.name }}</el-checkbox>
       </div>

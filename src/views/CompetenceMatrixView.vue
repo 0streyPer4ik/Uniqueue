@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { GroupsStore, SubjectsStore, QuestionStore, CompetencesStore, CompetenceSetsStore, ProfileStore } from '@/stores'
+import { GroupsStore, SubjectsStore, QuestionStore, CompetencesStore, CompetenceSetsStore, SubjectGroupsStore, ProfileStore } from '@/stores'
 import { CompetenceGroup, competenceGroupIds, competenceGroupName } from '@/interfaces/AttemptType'
 import type { QuestionInterface, SubjectInterface } from '@/interfaces/QuestionInterface'
 
 const router = useRouter()
 const groups = GroupsStore(), subjects = SubjectsStore(), questions = QuestionStore()
 const catalog = CompetencesStore(), sets = CompetenceSetsStore(), profile = ProfileStore()
+const subjectGroups = SubjectGroupsStore()
 // Separate preferences by account; do not overwrite saved group before the catalog arrives.
 const storageKey = `akit.competenceMatrix.v1.${profile.getUser?.role}.${profile.getUser?.id}`
 type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string>; showHidden?: boolean }
@@ -70,16 +71,35 @@ const questionsBySubject = computed(() => {
 })
 const qList = (s: SubjectInterface) => questionsBySubject.value.get(Number(s.id)) || []
 const ids = (q: QuestionInterface) => new Set((q.competences || []).map(c => Number(c.competence_id)))
+const subjectGroupMembership = computed(() => {
+  const map = new Map<number, typeof subjectGroups.list>()
+  for (const g of subjectGroups.list) {
+    if (Number(g.subject_group_level) !== level.value) continue
+    for (const id of new Set(g.subject_ids.map(Number))) {
+      const members = map.get(id) || []
+      members.push(g)
+      map.set(id, members)
+    }
+  }
+  return map
+})
 const matrix = computed(() => visibleSubjects.value.map(s => {
   const counts: Record<number,number> = {}; const list = qList(s)
   for (const q of list) for (const id of ids(q)) counts[id] = (counts[id] || 0) + 1
-  return { id:s.id, hidden:Number(s.enabled) !== 1, name:s.name_subject, sem:s.semestr, total:list.length, missing:list.filter(q => !ids(q).size).length, counts }
+  return { id:s.id, hidden:Number(s.enabled) !== 1, name:s.name_subject, groupNames:(subjectGroupMembership.value.get(Number(s.id)) || []).map(g=>g.subject_group_name+(Number(g.enabled)===1?'':' (откл.)')).join(', '), sem:s.semestr, total:list.length, missing:list.filter(q => !ids(q).size).length, counts }
 }))
+// Explicit width prevents Element Plus from distributing surplus table space to this column.
+const groupColumnWidth = computed(() => Math.min(220, Math.max(150,
+  ...matrix.value.map(row => Math.ceil(row.groupNames.length * 7.5) + 24)
+)))
 const total = computed(() => {
   const counts: Record<number,number> = {}
   for (const row of matrix.value) for (const c of competencies.value) counts[c.competence_id] = (counts[c.competence_id] || 0) + (row.counts[c.competence_id] || 0)
-  return { id:-1, hidden:false, name:'Итого', sem:'', total:matrix.value.reduce((n,r)=>n+r.total,0), missing:matrix.value.reduce((n,r)=>n+r.missing,0), counts }
+  return { id:-1, hidden:false, name:'Итого', groupNames:'', sem:'', total:matrix.value.reduce((n,r)=>n+r.total,0), missing:matrix.value.reduce((n,r)=>n+r.missing,0), counts }
 })
+function memberRowClassName({ row }: { row: { hidden: boolean } }): string {
+  return row.hidden ? 'hidden-subject-row' : ''
+}
 function matrixRowClassName({ row }: { row: { id: number; hidden: boolean } }): string {
   return row.id === -1 ? 'total-row' : row.hidden ? 'hidden-subject-row' : ''
 }
@@ -93,15 +113,28 @@ const stats = computed(() => {
     {name:'Наборы компетенций',defs:sets.list.filter(s=>s.competence_set_level===level.value).map(s=>({key:`competenceSet:${s.competence_set_id}`,name:`${s.competence_set_name} (${s.competence_ids.map(id=>byId.value.get(id)?.competence_name || `ID ${id}`).join(', ') || 'пустой набор'})`+(s.enabled===1?'':' (отключён)'),subject:all,question:compFilter(s.competence_ids.filter(id=>Number(byId.value.get(id)?.competence_level)===level.value))}))},
     {name:'Семестры',defs:Array.from({length:maxSemester.value},(_,i)=>({key:`semester:${i+1}`,name:`Семестр ${i+1}`,subject:s=>Number(s.semestr)===i+1,question:all}))},
     {name:'Курсы',defs:Array.from({length:maxSemester.value/2},(_,i)=>({key:`course:${i+1}`,name:`Курс ${i+1}`,subject:s=>Math.ceil(Number(s.semestr)/2)===i+1 && 2*(i+1)<current.value,question:all}))},
+    {name:'Группы предметов',defs:subjectGroups.list.filter(g=>g.subject_group_level===level.value).map(g=>({key:`subjectGroup:${g.subject_group_id}`,name:g.subject_group_name+(g.enabled===1?'':' (отключена)'),subject:s=>g.subject_ids.includes(Number(s.id)),question:all}))},
   ]
   return sections.map(section=>({name:section.name, rows:section.defs.map(d=>{
     let subjectCount=0, questionCount=0, excludedSubjects=0, excludedQuestions=0
     for (const s of levelSubjects.value.filter(s=>eligible(s)&&d.subject(s))) { const count=qList(s).filter(d.question).length; if (Number(s.enabled) === 1) { if(count) subjectCount++; questionCount+=count } else { if(count) excludedSubjects++; excludedQuestions+=count } }
-    return {key:d.key,name:d.name,subjectCount,questionCount,excludedSubjects,excludedQuestions}
+    const members = d.key.startsWith('subjectGroup:') ? levelSubjects.value.filter(d.subject).map(s=>({
+      id:s.id, name:s.name_subject, semester:s.semestr, questions:qList(s).length,
+      hidden:Number(s.enabled)!==1,
+    })) : []
+    return {key:d.key,name:d.name,subjectCount,questionCount,excludedSubjects,excludedQuestions,members}
   }).filter(row => !(row.key.startsWith('semester:') || row.key.startsWith('course:')) || row.questionCount + row.excludedQuestions > 0)}))
 })
-const problems = computed(() => levelSubjects.value.filter(s => Number(s.enabled) === 1).map(s=>{
+const problems = computed(() => levelSubjects.value.map(s=>{
   const list=qList(s), rows:{id:number|null; problem:string; description:string}[]=[]
+  const active = Number(s.enabled) === 1
+  if (subjectGroups.loaded && !subjectGroups.failed) {
+    const memberships = subjectGroupMembership.value.get(Number(s.id)) || []
+    const activeMemberships = memberships.filter(g => Number(g.enabled) === 1)
+    if (active && !activeMemberships.length) rows.push({id:null,problem:'Предмет не входит ни в одну активную группу предметов',description:memberships.map(g => `${g.subject_group_name} (отключена)`).join(', ')})
+    if (memberships.length > 1) rows.push({id:null,problem:`Предмет входит в несколько групп предметов (${memberships.length})`,description:memberships.map(g => g.subject_group_name + (Number(g.enabled) === 1 ? '' : ' (отключена)')).join(', ')})
+  }
+  if (!active) return {id:s.id,name:s.name_subject,rows}
   const used=new Set<number>(), linked=new Set((s.competences||[]).map(c=>Number(c.competence_id)))
   if (!list.length) rows.push({id:null,problem:'Нет вопросов',description:''})
   for(const q of list){
@@ -117,13 +150,13 @@ const problems = computed(() => levelSubjects.value.filter(s => Number(s.enabled
 }).filter(s=>s.rows.length))
 const problemCount=computed(()=>problems.value.reduce((n,s)=>n+s.rows.length,0))
 function edit(row:{id:number|null}) {if(row.id!==null && profile.hasRoleAdmin) window.open(router.resolve({name:'edit',params:{id:row.id}}).href,'_blank','noopener,noreferrer')}
-onMounted(()=>{if(profile.canViewCompetenceMatrix){void catalog.load();void sets.load()}})
+onMounted(()=>{if(profile.canViewCompetenceMatrix){void catalog.load();void sets.load();void subjectGroups.load()}})
 watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.replace({name:'home'})})
 </script>
 
 <template>
   <main v-if="profile.canViewCompetenceMatrix" class="competence-page" :class="{ 'matrix-mode': tab === 'matrix' }">
-    <el-alert v-if="catalog.failed || sets.failed" type="error" :closable="false" title="Не удалось загрузить справочник компетенций или наборов" show-icon><el-button size="small" @click="catalog.load(); sets.load()">Повторить</el-button></el-alert>
+    <el-alert v-if="catalog.failed || sets.failed || subjectGroups.failed" type="error" :closable="false" title="Не удалось загрузить справочник компетенций или наборов" show-icon><el-button size="small" @click="catalog.load(); sets.load(); subjectGroups.load()">Повторить</el-button></el-alert>
     <div class="filter-bar">
       <el-tabs v-model="levelTab" class="level-tabs" aria-label="Уровень подготовки">
         <el-tab-pane label="Бакалавры" name="1" />
@@ -162,11 +195,23 @@ watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.re
           <span v-if="validSemester">Курс: {{ Math.ceil(current / 2) }}</span>
           <span :class="{ missing: !validSemester }">Текущий семестр: {{ validSemester ? current : 'не указан' }}</span>
         </div>
-        <div v-loading="catalog.loading || (!sets.loaded && !sets.failed)" class="stats-grid">
-          <div v-for="column in [[stats[0]], [stats[1], stats[2]], [stats[3], stats[4]]]" :key="column[0].name" class="stats-column">
+        <div v-loading="catalog.loading || (!sets.loaded && !sets.failed) || (!subjectGroups.loaded && !subjectGroups.failed)" class="stats-grid">
+          <div v-for="column in [[stats[0]], [stats[1], stats[2], stats[5]], [stats[3], stats[4]]]" :key="column[0].name" class="stats-column">
             <section v-for="section in column.filter(s => s.rows.length > 0)" :key="section.name">
               <h3>{{ section.name }}</h3>
-              <el-table :data="section.rows" border size="small" row-key="key">
+              <el-table :key="`${level}:${groupId}:${section.name}`" :data="section.rows" border size="small" row-key="key">
+                <el-table-column v-if="section.name === 'Группы предметов'" type="expand" width="30">
+                  <template #default="{row}">
+                    <div class="subject-group-members">
+                      <el-table v-if="row.members.length" :data="row.members" size="small" row-key="id" border :row-class-name="memberRowClassName">
+                        <el-table-column prop="name" label="Предмет" min-width="120" show-overflow-tooltip />
+                        <el-table-column prop="semester" label="Сем." width="46" align="center" />
+                        <el-table-column prop="questions" label="Вопр." width="48" align="center" />
+                      </el-table>
+                      <span v-else class="hint">Нет предметов</span>
+                    </div>
+                  </template>
+                </el-table-column>
                 <el-table-column prop="name" label="Наименование" min-width="125" />
                 <el-table-column label="Активные" align="center"><el-table-column prop="subjectCount" label="Предм." width="62" align="center" /><el-table-column prop="questionCount" label="Вопр." width="62" align="center" /></el-table-column>
                 <el-table-column label="Исключённые" align="center"><el-table-column prop="excludedSubjects" label="Предм." width="62" align="center" /><el-table-column prop="excludedQuestions" label="Вопр." width="62" align="center" /></el-table-column>
@@ -182,14 +227,14 @@ watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.re
           <div class="matrix-visibility"><el-checkbox v-model="showHidden">Показать скрытые предметы</el-checkbox></div>
           <div class="matrix-table-area">
           <el-table :data="[...matrix,total]" border size="small" row-key="id" height="100%" v-loading="catalog.loading" :row-class-name="matrixRowClassName">
-            <el-table-column label="Скрыт" fixed width="54" align="center"><template #default="{row}"><template v-if="row.id !== -1"><span>{{ row.hidden ? 'Да' : '' }}</span></template></template></el-table-column><el-table-column prop="name" label="Предмет" fixed min-width="180" show-overflow-tooltip/><el-table-column prop="sem" label="Сем." width="42" align="center"/><el-table-column prop="total" label="Всего" width="48" align="center"/>
+            <el-table-column label="Скрыт" fixed width="54" align="center"><template #default="{row}"><template v-if="row.id !== -1"><span>{{ row.hidden ? 'Да' : '' }}</span></template></template></el-table-column><el-table-column prop="name" label="Предмет" fixed min-width="180" show-overflow-tooltip/><el-table-column prop="groupNames" label="Группа" :width="groupColumnWidth" show-overflow-tooltip/><el-table-column prop="sem" label="Сем." width="42" align="center"/><el-table-column prop="total" label="Всего" width="48" align="center"/>
             <el-table-column v-for="c in competencies" :key="c.competence_id" :label="c.competence_name" width="58" align="center"><template #default="{row}"><span :class="{'positive':row.counts[c.competence_id]>0}">{{row.counts[c.competence_id] || ''}}</span></template></el-table-column>
           </el-table>
           </div>
         </template>
         <template v-else-if="profile.hasRoleAdmin">
           <el-empty v-if="!problems.length" description="Проблем не обнаружено в загруженных данных"/>
-          <el-collapse v-else><el-collapse-item v-for="s in problems" :key="s.id" :name="s.id" :title="`${s.name} (${s.rows.length})`"><el-table :data="s.rows" size="small" border @row-dblclick="edit"><el-table-column prop="id" label="ID" width="85"/><el-table-column prop="problem" label="Проблема" min-width="220"/><el-table-column prop="description" label="Вопрос" min-width="260" show-overflow-tooltip/><el-table-column label="Редактор" width="100"><template #default="{row}"><el-button v-if="row.id!==null" link type="primary" @click="edit(row)">Открыть</el-button></template></el-table-column></el-table></el-collapse-item></el-collapse>
+          <el-collapse v-else><el-collapse-item v-for="s in problems" :key="s.id" :name="s.id" :title="`${s.name} (${s.rows.length})`"><el-table :data="s.rows" size="small" border @row-dblclick="edit"><el-table-column prop="id" label="ID" width="85"/><el-table-column prop="problem" label="Проблема" min-width="220"/><el-table-column prop="description" label="Вопрос / подробности" min-width="260" show-overflow-tooltip/><el-table-column label="Редактор" width="100"><template #default="{row}"><el-button v-if="row.id!==null" link type="primary" @click="edit(row)">Открыть</el-button></template></el-table-column></el-table></el-collapse-item></el-collapse>
           <p class="hint">Двойной щелчок по строке вопроса открывает редактор.</p>
         </template>
     </template>
@@ -338,6 +383,20 @@ h3 { font-size: 16px; margin: 5px 0 6px; color: var(--el-text-color-primary); }
 .group-info strong { color: var(--el-text-color-primary); }
 @media (max-width: 680px) { .group-section + .group-section { border-left: 0; padding-left: 0; } }
 .matrix-visibility { display:flex; align-items:center; margin-bottom:4px; }
-.competence-page :deep(.hidden-subject-row) { --el-table-tr-bg-color: var(--color-background-mute); --el-table-row-hover-bg-color: var(--color-background-soft); color: var(--el-text-color-secondary); }
+/* Keep excluded subjects readable, but visually distinct in both themes. */
+.competence-page :deep(.hidden-subject-row) {
+  --el-table-tr-bg-color: var(--color-background-mute);
+  --el-table-row-hover-bg-color: var(--color-background-soft);
+  --hidden-subject-text: color-mix(in srgb, var(--color-text) 52%, var(--color-background-mute));
+  color: #777;
+  color: var(--hidden-subject-text);
+}
+.competence-page :deep(.hidden-subject-row td.el-table__cell),
+.competence-page :deep(.hidden-subject-row td.el-table__cell .cell) {
+  color: inherit;
+}
 .competence-page :deep(.hidden-subject-row td.el-table__cell) { background-color: var(--color-background-mute); }
+.subject-group-members { padding: 6px 8px; background: var(--color-background-soft); }
+.competence-page :deep(.el-table__expanded-cell) { padding: 0; background: var(--color-background-soft); }
+.competence-page :deep(.el-table__expand-icon) { color: var(--el-text-color-regular); }
 </style>

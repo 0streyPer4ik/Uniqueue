@@ -1,4 +1,4 @@
-export const attemptTypes = ['subject', 'competence', 'mix', 'teacher', 'competenceGroup', 'course', 'semester', 'competenceSet'] as const
+export const attemptTypes = ['subject', 'competence', 'mix', 'teacher', 'competenceGroup', 'course', 'semester', 'competenceSet', 'subjectGroup'] as const
 export type AttemptType = typeof attemptTypes[number]
 export function isAttemptType(value: unknown): value is AttemptType {
   return typeof value === 'string' && (attemptTypes as readonly string[]).includes(value)

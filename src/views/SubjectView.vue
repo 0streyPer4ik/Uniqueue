@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { QuestionStore, SubjectsStore, ProfileStore, TeachersStore, CompetenceSetsStore } from '../stores'
+import { QuestionStore, SubjectsStore, ProfileStore, TeachersStore, CompetenceSetsStore, SubjectGroupsStore } from '../stores'
 import TestingComponent from '../components/Testing.vue'
 import type { QuestionInterface } from '@/interfaces/QuestionInterface'
 import { isAttemptType, validAttemptId, CompetenceGroup, isCompetenceGroup, competenceGroupName } from '@/interfaces/AttemptType'
@@ -13,6 +13,7 @@ const subjectsStore = SubjectsStore()
 const profileStore = ProfileStore()
 const teachersStore = TeachersStore()
 const competenceSetsStore = CompetenceSetsStore()
+const subjectGroupsStore = SubjectGroupsStore()
 const attemptType = computed<AttemptType | null>(() => {
   if (route.name === 'show-testing-mix') return 'mix'
   const value = route.params.attempt_type ?? (route.name === 'show-subject' ? 'subject' : '')
@@ -39,6 +40,12 @@ const selectedSet = computed(() => competenceSetsStore.loaded && attemptType.val
 const selectedSetIds = computed(() => new Set(selectedSet.value?.competence_ids ?? []))
 watch(sessionKey, () => { if (attemptType.value === 'competenceSet') void competenceSetsStore.load() }, { immediate: true, flush: 'sync' })
 
+const selectedSubjectGroup = computed(() => subjectGroupsStore.loaded && attemptType.value === 'subjectGroup'
+  ? subjectGroupsStore.list.find(s => s.subject_group_id === attemptId.value && s.enabled === 1 && s.subject_group_level === scopeLevel.value && s.subject_ids.length > 0)
+  : undefined)
+const selectedSubjectIds = computed(() => new Set(selectedSubjectGroup.value?.subject_ids ?? []))
+watch(sessionKey, () => { if (attemptType.value === 'subjectGroup') void subjectGroupsStore.load() }, { immediate: true, flush: 'sync' })
+
 const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   // Hidden subjects remain available for individual practice; every mixed type excludes them.
   if (attemptType.value !== 'subject' && Number(subject.enabled) !== 1) return false
@@ -50,6 +57,7 @@ const eligibleSubjects = computed(() => subjectsStore.list.filter(subject => {
   if (scopeLevel.value !== null && Number(subject.education_level) !== scopeLevel.value) return false
   switch (attemptType.value) {
     case 'subject': return Number(subject.id) === attemptId.value
+    case 'subjectGroup': return selectedSubjectIds.value.has(Number(subject.id))
     case 'teacher': return Number(subject.teacher) === attemptId.value
     case 'semester': return semester === attemptId.value
     case 'course': return 2 * attemptId.value < currentSemester && Math.ceil(semester / 2) === attemptId.value
@@ -105,6 +113,7 @@ type QuestionPool = {
 function selectQuestions(selected: QuestionInterface[]): QuestionInterface[] {
   // Preserve the full question list only for individual subjects.
   if (attemptType.value === 'subject') return [...selected]
+  if (attemptType.value === 'subjectGroup') return shuffle([...new Map(selected.map(q => [Number(q.id), q])).values()])
   if (!selected.length) return []
 
   // Group by subject and question type, never by the original order in the store.
@@ -241,6 +250,7 @@ const title = computed(() => {
     case 'subject': return 'Тестирование по предмету'
     case 'course': return `Тестирование по предметам курса ${attemptId.value}`
     case 'semester': return `Тестирование по предметам семестра ${attemptId.value}`
+    case 'subjectGroup': return `Тестирование по группе предметов: ${selectedSubjectGroup.value?.subject_group_name ?? attemptId.value}`
     case 'competenceSet': return `Тестирование по набору компетенций: ${selectedSet.value?.competence_set_name ?? attemptId.value}`
     case 'competenceGroup': return `Тестирование по группе компетенций ${selectedGroup.value ?? attemptId.value}`
     case 'competence': {
@@ -260,6 +270,8 @@ const title = computed(() => {
       :id_subjects="subjectIds" :questions="sessionQuestions" />
     <p v-else-if="attemptType === 'competenceSet' && competenceSetsStore.failed">Не удалось загрузить наборы компетенций.</p>
     <p v-else-if="attemptType === 'competenceSet' && competenceSetsStore.loaded && !selectedSet">Набор компетенций недоступен.</p>
+    <p v-else-if="attemptType === 'subjectGroup' && subjectGroupsStore.failed">Не удалось загрузить группы предметов.</p>
+    <p v-else-if="attemptType === 'subjectGroup' && subjectGroupsStore.loaded && !selectedSubjectGroup">Группа предметов недоступна.</p>
     <p v-else>Вопросы загружаются или отсутствуют для выбранного тестирования.</p>
   </div>
 </template>

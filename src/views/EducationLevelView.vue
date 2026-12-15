@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Options, Vue } from "vue-class-component"
-import { ProfileStore, SubjectsStore, TeachersStore, QuestionStore, CompetenceSetsStore } from "@/stores"
+import { ProfileStore, SubjectsStore, TeachersStore, QuestionStore, CompetenceSetsStore, SubjectGroupsStore } from "@/stores"
 import type { SubjectInterface } from "@/interfaces/QuestionInterface"
 import { isAttemptType, CompetenceGroup, competenceGroupIds, competenceGroupName } from "@/interfaces/AttemptType"
 import type { AttemptType } from "@/interfaces/AttemptType"
@@ -16,6 +16,7 @@ class EducationLevelComponent extends Vue {
   teachersStore = TeachersStore()
   profileStore = ProfileStore()
   competenceSetsStore = CompetenceSetsStore()
+  subjectGroupsStore = SubjectGroupsStore()
 
   id_level: number = 0
   showHiddenSubjects = (() => { try { return localStorage.getItem("akit.education.showHiddenSubjects") === "true" } catch { return false } })()
@@ -91,6 +92,15 @@ class EducationLevelComponent extends Vue {
       }
     }
     return this.competenceSetsStore.list.filter(s => s.enabled === 1 && s.competence_set_level === this.id_level && s.competence_ids.some(id => used.has(id)))
+  }
+
+  get availableSubjectGroups() {
+    if (!this.subjectGroupsStore.loaded) return []
+    const ids = new Set(this.availableTestSubjects.map(s => Number(s.id)))
+    return this.subjectGroupsStore.list.filter(g => g.enabled === 1 && g.subject_group_level === this.id_level && g.subject_ids.some(id => ids.has(id)))
+  }
+  subjectGroupTitle(name: string, ids: number[]) {
+    return name + ': ' + this.subjectList.filter(s => ids.includes(Number(s.id))).map(s => s.name_subject).join(', ')
   }
 
   getHiddenSubjectsByTeacher(teacher: number) {
@@ -224,6 +234,7 @@ class EducationLevelComponent extends Vue {
   async mounted() {
     this.id_level = parseInt(this.$route.params.id as string)
     void this.competenceSetsStore.load()
+    void this.subjectGroupsStore.load()
     try {
       const profileStore = ProfileStore()
       const user = profileStore.getUser
@@ -296,6 +307,16 @@ export default EducationLevelComponent;
           </div>
         </div>
       </div>
+      <div v-if="availableSubjectGroups.length" class="general-test-row">
+        <div class="general-test-label">Группы предметов</div>
+        <div class="subject-tiles">
+          <div v-for="group in availableSubjectGroups" :key="group.subject_group_id" class="subject-tile">
+            <button type="button" class="subject-title" :title="subjectGroupTitle(group.subject_group_name, group.subject_ids)" @click="handleSetSubject('subjectGroup', group.subject_group_id)">{{ group.subject_group_name }}</button>
+            <div class="subject-footer"><div class="subject-percent" :class="'percent-' + getSuccessTagType(latestSubjectPercent[getAttemptKey('subjectGroup', group.subject_group_id)] ?? 0)">{{ (latestSubjectPercent[getAttemptKey('subjectGroup', group.subject_group_id)] ?? 0) + '%' }}</div></div>
+          </div>
+        </div>
+      </div>
+      <p v-if="subjectGroupsStore.failed" role="alert">Не удалось загрузить группы предметов.</p>
       <p v-if="competenceSetsStore.failed" role="alert">Не удалось загрузить наборы компетенций.</p>
     </section>
     <div class="page-intro subject-list-heading"><span>По преподавателям и предметам</span><el-checkbox :model-value="showHiddenSubjects" @change="setShowHiddenSubjects($event === true)">Показать скрытые</el-checkbox></div>
