@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import QuestionErrorSummary from '@/components/QuestionErrorSummary.vue'
 import { GroupsStore, SubjectsStore, QuestionStore, CompetencesStore, CompetenceSetsStore, SubjectGroupsStore, ProfileStore } from '@/stores'
 import { CompetenceGroup, competenceGroupIds, competenceGroupName } from '@/interfaces/AttemptType'
 import type { QuestionInterface, SubjectInterface } from '@/interfaces/QuestionInterface'
@@ -11,10 +12,11 @@ const catalog = CompetencesStore(), sets = CompetenceSetsStore(), profile = Prof
 const subjectGroups = SubjectGroupsStore()
 // Separate preferences by account; do not overwrite saved group before the catalog arrives.
 const storageKey = `akit.competenceMatrix.v1.${profile.getUser?.role}.${profile.getUser?.id}`
-type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string>; showHidden?: boolean }
+type MatrixPreferences = { level?: string; tab?: string; groups?: Record<string, string>; showHidden?: boolean; statsTab?: string }
 let saved: MatrixPreferences = {}
 try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {} } catch { /* defaults */ }
 const showHidden = ref(saved.showHidden !== false)
+const statsTab = ref(saved.statsTab === 'errors' ? 'errors' : 'coverage')
 const levelTab = ref(saved.level === '2' ? '2' : '1')
 const groupSelections = ref<Record<string, string>>({
   '1': typeof saved.groups?.['1'] === 'string' ? saved.groups['1'] : '',
@@ -26,8 +28,8 @@ const groupId = computed({
 })
 const allowedTabs = computed(() => profile.hasRoleAdmin ? ['stats', 'matrix', 'problems'] : ['stats', 'matrix'])
 const tab = ref(typeof saved.tab === 'string' && allowedTabs.value.includes(saved.tab) ? saved.tab : 'stats')
-watch([levelTab, tab, groupSelections, showHidden], () => {
-  try { localStorage.setItem(storageKey, JSON.stringify({ level: levelTab.value, tab: tab.value, groups: groupSelections.value, showHidden: showHidden.value })) } catch { /* storage unavailable */ }
+watch([levelTab, tab, groupSelections, showHidden, statsTab], () => {
+  try { localStorage.setItem(storageKey, JSON.stringify({ level: levelTab.value, tab: tab.value, groups: groupSelections.value, showHidden: showHidden.value, statsTab: statsTab.value })) } catch { /* storage unavailable */ }
 }, { deep: true })
 watch(allowedTabs, list => { if (!list.includes(tab.value)) tab.value = 'stats' })
 const level = computed(() => Number(levelTab.value))
@@ -195,7 +197,14 @@ watch(()=>profile.canViewCompetenceMatrix, allowed=>{if(!allowed) void router.re
           <span v-if="validSemester">Курс: {{ Math.ceil(current / 2) }}</span>
           <span :class="{ missing: !validSemester }">Текущий семестр: {{ validSemester ? current : 'не указан' }}</span>
         </div>
-        <div v-loading="catalog.loading || (!sets.loaded && !sets.failed) || (!subjectGroups.loaded && !subjectGroups.failed)" class="stats-grid">
+        <div v-if="group" class="group-stat-switch">
+          <el-radio-group v-model="statsTab" size="small">
+            <el-radio-button value="coverage">Обеспеченность вопросами</el-radio-button>
+            <el-radio-button value="errors">Статистика ошибок</el-radio-button>
+          </el-radio-group>
+        </div>
+        <QuestionErrorSummary v-if="group && statsTab === 'errors'" :group-id="Number(group.academicGroup_id)" />
+        <div v-else v-loading="catalog.loading || (!sets.loaded && !sets.failed) || (!subjectGroups.loaded && !subjectGroups.failed)" class="stats-grid">
           <div v-for="column in [[stats[0]], [stats[1], stats[2], stats[5]], [stats[3], stats[4]]]" :key="column[0].name" class="stats-column">
             <section v-for="section in column.filter(s => s.rows.length > 0)" :key="section.name">
               <h3>{{ section.name }}</h3>
@@ -399,4 +408,7 @@ h3 { font-size: 16px; margin: 5px 0 6px; color: var(--el-text-color-primary); }
 .subject-group-members { padding: 6px 8px; background: var(--color-background-soft); }
 .competence-page :deep(.el-table__expanded-cell) { padding: 0; background: var(--color-background-soft); }
 .competence-page :deep(.el-table__expand-icon) { color: var(--el-text-color-regular); }
+.group-stat-switch { margin: 4px 0 10px; }
+.group-stat-switch :deep(.el-radio-button__inner) { background: var(--color-background); color: var(--color-text); border-color: var(--color-border-hover); }
+.group-stat-switch :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) { background: var(--el-color-primary); color: #fff; }
 </style>
